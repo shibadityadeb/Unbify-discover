@@ -334,3 +334,22 @@ IPS evaluation (`ml/evaluation/policy_evaluation.py`) and shadow review.
 Single API deployable (uvicorn workers behind a proxy) + static web dir.
 Set `APP_ENV=production`, `DATABASE_URL`, `SESSION_SECRET`, `APP_URL`.
 Migrations via Alembic only — no schema hacks at startup in production.
+
+**No Docker required.** The fastest path is `render.yaml` at the repo root:
+Render → New → Blueprint → select this repo. It provisions managed
+PostgreSQL 16 (pgvector), the web service (migrate → seed → uvicorn, health
+check on `/health/ready`), and an optional worker cron. `postgres://`-style
+connection strings are normalized automatically. After the first deploy set
+`APP_URL` (and optionally `LITELLM_KEY`, `APIFY_TOKEN`, `GOOGLE_CLIENT_ID`)
+in the dashboard — the product degrades honestly without them: the journey
+completes LLM-off, and live market stays disabled without an Apify token.
+
+Any VPS works the same way without Docker:
+
+```bash
+pip install -r apps/api/requirements.txt
+cd apps/api
+python3 -m alembic upgrade head && python3 -m app.seed
+python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000   # behind nginx/caddy
+# cron, every 10 min:  cd apps/api && python3 -m app.world.worker drain
+```
