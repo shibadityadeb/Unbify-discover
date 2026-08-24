@@ -143,11 +143,17 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
     elif live_ok:
         from ..world import jobs as job_queue
         from . import sweep_runner
+        import hashlib as _hashlib
+        # scope_hash column is VARCHAR(64): the raw "sweep:{session}:{hash}"
+        # form is 71 chars and overflowed it in production (SQLite tests
+        # enforce no length, so only Postgres saw the 500) — hash it down
+        # while keeping the same dedupe identity
         job = job_queue.enqueue(
             db, "live_market_sweep",
             {"sessionId": session.id, "geography": geography,
              "queries": qs["queries"][:MAX_LIVE_QUERIES], "profileHash": h},
-            scope_hash=f"sweep:{session.id}:{h}")
+            scope_hash="sweep:" + _hashlib.sha256(
+                f"{session.id}:{h}".encode()).hexdigest()[:40])
         sweep_job_id = job.id
         sweep_runner.kick()
 

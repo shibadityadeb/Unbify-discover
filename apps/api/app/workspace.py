@@ -494,7 +494,7 @@ def _saved(db: Session, session: DiscoverSession) -> list:
 
 # tiles users can open in the current launch; everything else renders as an
 # explicit Coming soon (one place to flip as surfaces harden)
-LIVE_TILES = {"explore"}
+LIVE_TILES = {"explore", "edge"}
 
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"
