@@ -1074,3 +1074,29 @@ body.dx-busy-on { cursor: progress; }
   font-family: var(--sans); font-size: 12px; color: #b0703d;
   margin: 6px 0 2px; text-align: center;
 }
+
+/* ---- UNBIFY Edge + artifact feedback ---- */
+.dx-edge { margin-top: 10px; }
+.dx-edge-name {
+  font-size: 30px; line-height: 1.15; margin: 4px 0 2px;
+  letter-spacing: -0.01em;
+}
+.dx-edge-conf { font-family: var(--sans); font-size: 12px; color: #6e6557; margin-bottom: 10px; }
+.dx-edge-card {
+  font-family: var(--sans); font-size: 13px; color: #55663f;
+  border: 1px dashed rgba(125, 155, 98, .5); border-radius: 10px;
+  padding: 10px 12px; margin-top: 10px;
+}
+.dx-feedback { margin: 12px 0 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dx-feedback-q { font-family: var(--sans); font-size: 12.5px; color: #6e6557; margin-right: 4px; }
+.dx-feedback-btn {
+  font-family: var(--sans); font-size: 12px; color: #55524b;
+  background: rgba(151, 134, 110, .1); border: 1px solid rgba(151, 134, 110, .28);
+  border-radius: 999px; padding: 4px 12px; cursor: pointer;
+}
+.dx-feedback-btn:hover { background: rgba(151, 134, 110, .2); }
+.dx-path-evolution { background: rgba(110, 139, 168, .16); color: #46617e; }
+.dx-path-leverage { background: rgba(125, 155, 98, .18); color: #55663f; }
+.dx-path-adventure { background: rgba(192, 122, 69, .16); color: #8a5a2e; }
+.dx-path-entrepreneurial { background: rgba(151, 110, 160, .14); color: #6d4f74; }
+.dx-path-curiosity { background: rgba(151, 134, 110, .16); color: #6e6557; }

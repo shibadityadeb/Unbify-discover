@@ -55,6 +55,23 @@ def _semantic_keys(title: str, vectors: dict | None,
             if emb.similarity(tvec, vectors.get(sample)) >= SEMANTIC_MATCH}
 
 
+def _path(rec_type: str, overlap: float, ai_leverage: float) -> str:
+    """Five possible futures (spec §9) — a deterministic reading of shape,
+    never a prediction. Business shapes are entrepreneurial; skill candidates
+    are curiosity-led; strong overlap + strong AI leverage is the LEVERAGE
+    path (existing expertise × AI); strong overlap alone is EVOLUTION
+    (continuity); weak overlap is the ADVENTURE path."""
+    if rec_type == "business":
+        return "entrepreneurial"
+    if rec_type == "skill":
+        return "curiosity"
+    if overlap >= 0.45 and ai_leverage >= 0.65:
+        return "leverage"
+    if overlap >= 0.45:
+        return "evolution"
+    return "adventure"
+
+
 def _cached(db: Session, session: DiscoverSession, h: str) -> dict | None:
     row = (db.query(DiscoveryCache)
            .filter_by(session_id=session.id, kind="recommendations", profile_hash=h)
@@ -145,6 +162,8 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
         evidence_entries = official["entries"] + live["entries"]
         rec = {
             "title": c["title"], "type": c["type"],
+            "path": _path(c["type"], float(match.get("overall") or 0),
+                          float(impact_read.get("aiLeverage") or 0)),
             "whyFromProfile": c["whyFromProfile"],
             "steps": c.get("steps") or [],
             "score": scored["score"],
@@ -188,6 +207,12 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
             "basis": prof_payload["basis"],
         },
         "recommendations": recs,
+        # multiple futures, never one prediction (spec §9): how the ranked
+        # list distributes across the five path shapes
+        "futures": {p: [r["title"] for r in recs if r["path"] == p]
+                    for p in ("evolution", "leverage", "adventure",
+                              "entrepreneurial", "curiosity")
+                    if any(r["path"] == p for r in recs)},
         "emergingClusters": emerging,
         "meta": {
             "profileHash": h,
