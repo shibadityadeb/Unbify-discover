@@ -1098,6 +1098,21 @@ class DiscoveryCache(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
+class DiscoveryFeedback(Base):
+    """Explicit user judgment on a generated artifact — 'does this feel like
+    you?' on the Edge, 'would you actually explore this?' on an opportunity.
+    This is the ground truth the learning system optimizes toward: discovery
+    quality and real-world intent, never engagement."""
+    __tablename__ = "discovery_feedback"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    session_id: Mapped[str] = mapped_column(ForeignKey("discover_sessions.id"), index=True)
+    subject_kind: Mapped[str] = mapped_column(String(30))    # edge | recommendation
+    subject_key: Mapped[str] = mapped_column(String(200))    # edge name / rec title
+    answer: Mapped[str] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
 class EmbeddingCache(Base):
     """One embedding per (model, normalized text) — computed once, reused by
     every session. Similarity math happens in Python over small candidate

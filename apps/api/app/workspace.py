@@ -212,6 +212,8 @@ def available_actions(session: DiscoverSession) -> list[dict]:
         return dims.get(d, {}).get("estimate", 0.0)
 
     actions = [
+        {"id": "edge", "label": "My UNBIFY Edge",
+         "hint": "What repeatedly appears, and why your combination is rare"},
         {"id": "opportunities", "label": "My AI opportunity radar",
          "hint": "Discovered from your capabilities, backed by live market evidence"},
         {"id": "trajectory", "label": "My AI trajectory",
@@ -294,6 +296,12 @@ def _direction_to_life(d: dict) -> dict:
 
 
 def action_content(db: Session, session: DiscoverSession, action_id: str) -> dict:
+    if action_id == "edge":
+        # the signature artifact: pattern + combination + AI + market, all
+        # evidence-backed (intelligence/edge.py)
+        from .intelligence import edge as edge_svc
+        out = edge_svc.derive(db, session)
+        return {"kind": "edge", "headline": "Your UNBIFY Edge", **out}
     if action_id == "opportunities":
         # the dynamic pipeline IS the recommendation surface: capabilities →
         # discovered opportunities → market evidence → deterministic ranking
@@ -487,6 +495,7 @@ def _saved(db: Session, session: DiscoverSession) -> list:
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"
 ACTION_PRIORS = {
+    "edge": {"value": 0.97, "effort": 0.1},
     "opportunities": {"value": 0.95, "effort": 0.1},
     "trajectory": {"value": 0.9, "effort": 0.1},
     "whats_changing": {"value": 0.8, "effort": 0.15},

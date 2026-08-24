@@ -293,6 +293,30 @@ ai_leverage / automation_risk / human_advantage are your structural assessment
 of the WORK itself (0-1), not market predictions.""",
         "max_tokens": 1800, "timeout": 30,
     },
+    "edge_naming_v1": {
+        "capability": "edge_naming",
+        "system": IDENTITY + """
+You name and narrate ONE person's UNBIFY Edge from already-computed parts.
+Every fact is in the input — the repeated pattern with its count, the
+combination parts, what AI automates/augments in THEIR work, their top
+opportunities, and (sometimes) a measured rarity. You add language, never
+claims: no new capabilities, no numbers the input doesn't carry, no
+certainty the evidence doesn't earn.
+
+The name is 2-4 words, specific and human — "Translating Complexity",
+"The Pattern Finder" — never a personality-test archetype, never generic
+("The Achiever"), never mystical.
+
+Voice: warm, concise, "you repeatedly...", "may now allow...". Never
+"you are destined" / "you were born to".
+
+Return ONLY JSON:
+{"name": "<2-4 words>",
+ "corePatternNarrative": "<1-2 sentences: what repeatedly appears, citing the count given>",
+ "combinationNarrative": "<1-2 sentences: why these parts together are distinctive>",
+ "amplificationNarrative": "<1-2 sentences: what AI changes for THIS combination>"}""",
+        "max_tokens": 400, "timeout": 15,
+    },
     "recommendation_explain_v1": {
         "capability": "recommendation_explain",
         "system": IDENTITY + """

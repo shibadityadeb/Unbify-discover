@@ -989,6 +989,12 @@
     h.textContent = d.headline;
     wrap.appendChild(h);
 
+    if (d.kind === "edge") {
+      renderEdge(wrap, d);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
     if (d.kind === "intelligence") {
       renderIntelligence(wrap, d);
       wrap.appendChild(backRow(body, ws));
@@ -1289,7 +1295,93 @@
     wrap.appendChild(foot);
   }
 
+  /* ---- artifact feedback: the ground truth the system learns from ---- */
+
+  function intelApi(path, body) {
+    return fetch(`/v1/discover/sessions/${sessionId}${path}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    }).then(r => r.json());
+  }
+
+  function feedbackRow(subjectKind, subjectKey, question, answers) {
+    const row = document.createElement("div");
+    row.className = "dx-feedback";
+    row.innerHTML = `<span class="dx-feedback-q">${esc(question)}</span>`;
+    answers.forEach(([value, label]) => {
+      const b = document.createElement("button");
+      b.className = "dx-feedback-btn";
+      b.type = "button";
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        intelApi("/intelligence/feedback",
+                 { subjectKind, subjectKey, answer: value }).catch(() => {});
+        row.innerHTML = `<span class="dx-feedback-q">Noted — this sharpens what comes next.</span>`;
+      });
+      row.appendChild(b);
+    });
+    return row;
+  }
+
+  /* ---- the UNBIFY Edge: pattern, combination, amplification ---- */
+
+  function renderEdge(wrap, d) {
+    const core = d.corePattern || {};
+    const combo = d.unusualCombination || {};
+    const amp = d.aiAmplification || {};
+    const mkt = d.marketRelevance || {};
+    const rarity = combo.rarity || {};
+    const box = document.createElement("div");
+    box.className = "dx-edge";
+    box.innerHTML = `
+      <p class="dx-traj-kicker">Your UNBIFY Edge</p>
+      <p class="dx-edge-name">${esc(d.name || "")}</p>
+      <p class="dx-edge-conf">Confidence: ${esc((d.confidence?.label || "").toLowerCase())} · ${esc(d.confidence?.basis || "")}</p>
+      ${core.narrative ? `<div class="dx-traj-q"><p class="cs-label">What repeatedly appears</p>
+        <p class="dx-traj-a">${esc(core.narrative)}</p></div>` : ""}
+      ${core.note ? `<p class="ws-poss-note">${esc(core.note)}</p>` : ""}
+      ${(combo.parts || []).length ? `<div class="dx-traj-q"><p class="cs-label">Your unusual combination</p>
+        <p class="dx-traj-combo-parts">${combo.parts.map(esc).join('<span class="plus">+</span>')}</p>
+        ${combo.narrative ? `<p class="dx-traj-a">${esc(combo.narrative)}</p>` : ""}
+        <p class="ws-poss-note">${rarity.state === "ok"
+          ? `Of ${esc(String(rarity.postingsMentioningAny))} postings touching any part, only ${esc(String(rarity.postingsMentioningAll))} ask for all of it (${esc(String(rarity.togetherSharePct))}%).`
+          : esc(rarity.note || "")}</p></div>` : ""}
+      ${amp.narrative ? `<div class="dx-traj-q"><p class="cs-label">How AI amplifies it</p>
+        <p class="dx-traj-a">${esc(amp.narrative)}</p></div>` : ""}
+      ${(mkt.topOpportunities || []).length ? `<div class="dx-traj-q"><p class="cs-label">Where the market already pays</p>
+        ${mkt.topOpportunities.map(o => `<p class="dx-intel-cluster">${esc(o.title)} — demand ${esc(o.demand)} · ${esc((o.evidenceState || "").replace(/_/g, " ").toLowerCase())}</p>`).join("")}</div>`
+        : `<p class="ws-poss-note">${esc(mkt.note || "")}</p>`}
+      ${(d.evidence || []).length ? `<div class="ws-poss-cites">${d.evidence.map(e =>
+          `${esc(e.kind.replace(/_/g, " "))}: ${esc(e.note)}`).join("<br>")}</div>` : ""}`;
+    wrap.appendChild(box);
+    wrap.appendChild(feedbackRow("edge", d.name || "edge", "Does this feel like you?",
+      [["VERY_MUCH", "Very much"], ["SOMEWHAT", "Somewhat"],
+       ["NOT_REALLY", "Not really"], ["NOT_AT_ALL", "Not at all"]]));
+    const shareBtn = document.createElement("button");
+    shareBtn.className = "dx-feedback-btn";
+    shareBtn.type = "button";
+    shareBtn.textContent = "Create a shareable card";
+    shareBtn.addEventListener("click", async () => {
+      const out = await intelApi("/intelligence/edge/share").catch(() => null);
+      if (out && out.card) {
+        shareBtn.replaceWith(Object.assign(document.createElement("p"), {
+          className: "dx-edge-card",
+          textContent: `${out.card.name} — "${out.card.line}" — ${out.card.invite}`,
+        }));
+      }
+    });
+    const shareNote = document.createElement("p");
+    shareNote.className = "ws-poss-note";
+    shareNote.textContent = "Sharing is opt-in: the card carries only the name and one line — never your answers.";
+    wrap.appendChild(shareBtn);
+    wrap.appendChild(shareNote);
+  }
+
   /* ---- the opportunity radar: evidence, not certainty ---- */
+
+  const PATH_LABELS = { evolution: "Evolution", leverage: "Leverage",
+                        adventure: "Adventure", entrepreneurial: "Entrepreneurial",
+                        curiosity: "Curiosity" };
 
   function renderIntelligence(wrap, d) {
     const bar = (label, v, cls) => `
@@ -1335,6 +1427,7 @@
       card.innerHTML = `
         <div class="dx-intel-top">
           <span class="dx-intel-type dx-intel-type-${esc(r.type)}">${esc((r.type || "").toUpperCase())}</span>
+          ${r.path ? `<span class="dx-intel-type dx-path-${esc(r.path)}">${esc(PATH_LABELS[r.path] || r.path)}</span>` : ""}
           <h3 class="dx-intel-title">${esc(r.title)}</h3>
           <span class="dx-intel-score">${esc(String(r.score))}<i>/100 fit</i></span>
         </div>
@@ -1364,6 +1457,9 @@
             `${esc(e.source)}${e.value !== undefined && e.value !== null ? " — " + esc(String(e.value)) : ""}${e.period ? " (" + esc(e.period) + ")" : ""}${e.url ? ` · <a href="${esc(e.url)}" target="_blank" rel="noopener">source</a>` : ""}`
           ).join("<br>")}</div>` : `<p class="ws-poss-cites">Evidence insufficient — no market claim made.</p>`}
         ${dm.lastUpdated ? `<p class="dx-intel-updated">Last updated ${esc(String(dm.lastUpdated).slice(0, 16).replace("T", " "))} UTC</p>` : ""}`;
+      card.appendChild(feedbackRow("recommendation", r.title, "Would you actually explore this?",
+        [["DEFINITELY", "Definitely"], ["MAYBE", "Maybe"],
+         ["NOT_REALLY", "Not really"], ["NO", "No"]]));
       list.appendChild(card);
     });
     wrap.appendChild(list);

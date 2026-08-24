@@ -193,6 +193,79 @@ def intelligence_recommendations(session_id: str, force: bool = False,
     return out
 
 
+@router.get("/discover/sessions/{session_id}/intelligence/edge")
+def intelligence_edge(session_id: str, force: bool = False,
+                      db: Session = Depends(get_db)):
+    """The UNBIFY Edge: what repeatedly appears, which assets combine
+    unusually (rarity measured from stored postings), what AI changes, and
+    where the market already pays. Evidence-backed, cached per profile."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "the Edge is derived once the story completes")
+    from ..intelligence import edge as edge_svc
+    out = edge_svc.derive(db, session, force=force)
+    emit(db, session_id, "intelligence.edge",
+         {"confidence": out["confidence"]["label"], "cache": out.get("cache", {})})
+    db.commit()
+    return out
+
+
+@router.post("/discover/sessions/{session_id}/intelligence/edge/share")
+def share_edge(session_id: str, db: Session = Depends(get_db)):
+    """Explicit opt-in share (§17): returns ONLY the privacy-safe card —
+    name, one line, invitation. Answers, dimensions, evidence and market
+    detail never leave the session."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "the Edge is derived once the story completes")
+    from ..intelligence import edge as edge_svc
+    card = edge_svc.share_card(edge_svc.derive(db, session))
+    emit(db, session_id, "edge.share_created", {"name": card["name"]})
+    db.commit()
+    return {"card": card}
+
+
+class ArtifactFeedback(BaseModel):
+    subjectKind: str = Field(pattern="^(edge|recommendation)$")
+    subjectKey: str = Field(max_length=200)
+    answer: str = Field(max_length=20)
+    note: str | None = Field(default=None, max_length=500)
+
+
+# per-artifact answer vocabularies: "does this feel like you?" for the Edge,
+# "would you actually explore this?" for an opportunity
+_FEEDBACK_ANSWERS = {
+    "edge": {"VERY_MUCH", "SOMEWHAT", "NOT_REALLY", "NOT_AT_ALL"},
+    "recommendation": {"DEFINITELY", "MAYBE", "NOT_REALLY", "NO"},
+}
+
+
+@router.post("/discover/sessions/{session_id}/intelligence/feedback")
+def intelligence_feedback(session_id: str, body: ArtifactFeedback,
+                          db: Session = Depends(get_db)):
+    """Explicit judgment on a generated artifact. Recorded as evidence — a
+    person saying 'that's not me' outweighs any inference — and as ground
+    truth for the learning system (§15: discovery quality, not engagement)."""
+    session = _get_session(db, session_id)
+    if body.answer not in _FEEDBACK_ANSWERS[body.subjectKind]:
+        raise HTTPException(422, f"answer must be one of "
+                                 f"{sorted(_FEEDBACK_ANSWERS[body.subjectKind])}")
+    from .. import knowledge
+    from ..models import DiscoveryFeedback
+    db.add(DiscoveryFeedback(session_id=session.id, subject_kind=body.subjectKind,
+                             subject_key=body.subjectKey[:200], answer=body.answer,
+                             note=body.note))
+    knowledge.record_evidence(
+        db, session, "feedback",
+        f"on {body.subjectKind} '{body.subjectKey[:60]}' answered {body.answer}"
+        + (f": {body.note[:100]}" if body.note else ""),
+        strength=0.9)
+    emit(db, session_id, "intelligence.feedback",
+         {"kind": body.subjectKind, "answer": body.answer})
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/discover/sessions/{session_id}/intelligence/growth")
 def intelligence_profile_growth(session_id: str, force: bool = False,
                                 db: Session = Depends(get_db)):
