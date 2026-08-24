@@ -1,10 +1,17 @@
 """SkillMatcher: the user's actual capabilities vs an opportunity's required
 capabilities. Produces per-capability overlap, an overall score, named gaps,
 and a transition-difficulty read — so the product can say "you already hold
-72% of this; the largest gap is X" instead of "become X"."""
+72% of this; the largest gap is X" instead of "become X".
+
+Similarity is the max of a lexical read and, when vectors are provided, a
+semantic read — "client service" and "customer support" match through the
+embedding even though they share no token. Without vectors the lexical path
+stands alone, so the matcher stays deterministic and dependency-free."""
 from __future__ import annotations
 
 import re
+
+from ..llm import embeddings as emb
 
 _SYNONYMS = {
     "coding": "software construction", "programming": "software construction",
@@ -24,7 +31,7 @@ def _tokens(s: str) -> set[str]:
     return set(_norm(s).split())
 
 
-def _similarity(a: str, b: str) -> float:
+def _lexical(a: str, b: str) -> float:
     na, nb = _norm(a), _norm(b)
     if not na or not nb:
         return 0.0
@@ -39,13 +46,24 @@ def _similarity(a: str, b: str) -> float:
     return round(jac, 2)
 
 
-def overlap(user_capabilities: list[str], required: list[str]) -> dict:
-    """Per-required-capability best match against what the user holds."""
+def _similarity(a: str, b: str, vectors: dict | None = None) -> float:
+    lex = _lexical(a, b)
+    if not vectors:
+        return lex
+    sem = emb.similarity(vectors.get(a), vectors.get(b))
+    return round(max(lex, sem), 2)
+
+
+def overlap(user_capabilities: list[str], required: list[str],
+            vectors: dict | None = None) -> dict:
+    """Per-required-capability best match against what the user holds.
+    vectors: optional {text: embedding} covering both sides — semantic
+    matches then count alongside lexical ones."""
     per = []
     for req in required:
         best, best_cap = 0.0, None
         for cap in user_capabilities:
-            s = _similarity(cap, req)
+            s = _similarity(cap, req, vectors)
             if s > best:
                 best, best_cap = s, cap
         per.append({"capability": req, "match": round(best, 2),

@@ -165,11 +165,20 @@ def run_domain_enrichment(db: Session, job: IntelligenceJob) -> dict:
     return result
 
 
+def _run_live_market_sweep(db: Session, job: IntelligenceJob) -> dict:
+    # imported lazily: the sweep recomputes recommendations, and the
+    # intelligence pipeline must not become an import-time dependency of
+    # every worker command
+    from ..intelligence.sweep import run_live_market_sweep
+    return run_live_market_sweep(db, job)
+
+
 HANDLERS = {
     "targeted_refresh": run_targeted_refresh,
     "deep_refresh": run_targeted_refresh,
     "normalize_dataset": run_normalize_dataset,
     "domain_enrichment": run_domain_enrichment,
+    "live_market_sweep": _run_live_market_sweep,
 }
 
 

@@ -215,6 +215,8 @@ def store_postings(db: Session, items: list[dict], query: str, geography: str) -
 
 def _count_between(db: Session, query: str | None, cluster: str | None,
                    geography: str, start: datetime, end: datetime) -> int:
+    # window arithmetic uses posted_at ONLY: retrieved_at is when WE scraped,
+    # and counting it makes a fresh sweep look like market growth
     q = db.query(func.count(MarketPosting.id))
     if query:
         q = q.filter(MarketPosting.query == query[:200])
@@ -222,8 +224,9 @@ def _count_between(db: Session, query: str | None, cluster: str | None,
         q = q.filter(MarketPosting.cluster_key == cluster)
     if geography and geography != "*":
         q = q.filter(MarketPosting.geography == geography)
-    when = func.coalesce(MarketPosting.posted_at, MarketPosting.retrieved_at)
-    return int(q.filter(when >= start, when < end).scalar() or 0)
+    return int(q.filter(MarketPosting.posted_at.isnot(None),
+                        MarketPosting.posted_at >= start,
+                        MarketPosting.posted_at < end).scalar() or 0)
 
 
 def window_counts(db: Session, *, query: str | None = None, cluster: str | None = None,
@@ -242,12 +245,36 @@ def window_counts(db: Session, *, query: str | None = None, cluster: str | None 
     return out
 
 
+def salary_summary(postings: list[MarketPosting]) -> dict | None:
+    """One median in ONE currency. Salaries in different currencies are
+    different units — a median across them is not a number. The dominant
+    labeled currency wins; postings without a currency label never enter the
+    median (a dollar figure and a rupee figure are indistinguishable), and
+    anything excluded is counted, not hidden."""
+    by_currency: dict[str, list[float]] = {}
+    unlabeled = 0
+    for p in postings:
+        if not (p.salary_min or p.salary_max):
+            continue
+        mid = ((p.salary_min or p.salary_max) + (p.salary_max or p.salary_min)) / 2
+        if p.salary_currency:
+            by_currency.setdefault(p.salary_currency.upper(), []).append(mid)
+        else:
+            unlabeled += 1
+    if not by_currency:
+        return None
+    currency, vals = max(by_currency.items(), key=lambda kv: len(kv[1]))
+    vals.sort()
+    excluded = sum(len(v) for c, v in by_currency.items() if c != currency) + unlabeled
+    return {"median": round(vals[len(vals) // 2]), "samples": len(vals),
+            "currency": currency,
+            "note": (f"{excluded} salary observation(s) in other or unlabeled "
+                     f"currencies excluded from the median" if excluded else None)}
+
+
 def query_stats(db: Session, query: str, geography: str = "*") -> dict:
     rows = (db.query(MarketPosting)
             .filter(MarketPosting.query == query[:200]).limit(500).all())
-    salaries = [(p.salary_min, p.salary_max, p.salary_currency)
-                for p in rows if p.salary_min or p.salary_max]
-    mids = [((s[0] or s[1]) + (s[1] or s[0])) / 2 for s in salaries]
     companies = {p.company for p in rows if p.company}
     skills: dict[str, int] = {}
     for p in rows:
@@ -257,10 +284,9 @@ def query_stats(db: Session, query: str, geography: str = "*") -> dict:
     return {
         "postings": len(rows),
         "companies": len(companies),
+        "undatedPostings": sum(1 for p in rows if not p.posted_at),
         "windows": window_counts(db, query=query, geography=geography),
-        "salary": ({"median": round(sorted(mids)[len(mids) // 2]),
-                    "samples": len(mids),
-                    "currency": salaries[0][2] or "unknown"} if mids else None),
+        "salary": salary_summary(rows),
         "topSkills": sorted(skills.items(), key=lambda kv: -kv[1])[:8],
         "sampleUrls": [p.url for p in rows if p.url][:3],
         "lastRetrievedAt": last.isoformat() + "Z" if last else None,
@@ -269,11 +295,13 @@ def query_stats(db: Session, query: str, geography: str = "*") -> dict:
 
 def candidate_postings(db: Session, title: str, search_terms: list[str],
                        geography: str = "*", days: int = 730,
-                       scan_limit: int = 1000) -> list[MarketPosting]:
+                       scan_limit: int = 1000,
+                       semantic_keys: set[str] | None = None) -> list[MarketPosting]:
     """Stored postings relevant to one candidate: exact query matches for its
-    search terms, plus title-token overlap against everything the sweep has
-    pulled in. Live evidence must reach a candidate even when the posting came
-    from a sibling query."""
+    search terms, title-token overlap against everything the sweep has pulled
+    in, plus any cluster the caller matched semantically (embedding
+    similarity computed upstream). Live evidence must reach a candidate even
+    when the posting came from a sibling query or a differently-worded title."""
     since = datetime.utcnow() - timedelta(days=days)
     q = (db.query(MarketPosting)
          .filter(MarketPosting.retrieved_at >= since))
@@ -285,9 +313,10 @@ def candidate_postings(db: Session, title: str, search_terms: list[str],
     for t in search_terms:
         want |= set(cluster_key(t).split())
     want -= {"ai"}                       # too generic to carry a match alone
+    sem = semantic_keys or set()
     out = []
     for p in rows:
-        if p.query.lower() in terms:
+        if p.query.lower() in terms or p.cluster_key in sem:
             out.append(p)
             continue
         have = set(p.cluster_key.split())
@@ -297,36 +326,34 @@ def candidate_postings(db: Session, title: str, search_terms: list[str],
 
 
 def postings_stats(db: Session, postings: list[MarketPosting]) -> dict:
-    """The same statistics shape as query_stats, over an explicit posting set."""
+    """The same statistics shape as query_stats, over an explicit posting set.
+    Windows count dated postings only — retrieval time is our clock, not the
+    market's — and the undated remainder is reported, never silently binned."""
     now = datetime.utcnow()
     spans = {"30d": 30, "90d": 90, "12m": 365}
     windows = {}
+    dated = [p for p in postings if p.posted_at]
     for name, days in spans.items():
         cur_start = now - timedelta(days=days)
         prev_start = now - timedelta(days=2 * days)
         cur = prev = 0
-        for p in postings:
-            when = p.posted_at or p.retrieved_at
-            if when >= cur_start:
+        for p in dated:
+            if p.posted_at >= cur_start:
                 cur += 1
-            elif when >= prev_start:
+            elif p.posted_at >= prev_start:
                 prev += 1
         windows[name] = {"current": cur, "previous": prev if (prev or cur) else None}
-    salaries = [((p.salary_min or p.salary_max) + (p.salary_max or p.salary_min)) / 2
-                for p in postings if p.salary_min or p.salary_max]
     skills: dict[str, int] = {}
     for p in postings:
         for s in p.skills or []:
             skills[s.lower()] = skills.get(s.lower(), 0) + 1
     last = max((p.retrieved_at for p in postings), default=None)
-    cur = next((p.salary_currency for p in postings if p.salary_currency), None)
     return {
         "postings": len(postings),
         "companies": len({p.company for p in postings if p.company}),
+        "undatedPostings": len(postings) - len(dated),
         "windows": windows,
-        "salary": ({"median": round(sorted(salaries)[len(salaries) // 2]),
-                    "samples": len(salaries), "currency": cur or "unknown"}
-                   if salaries else None),
+        "salary": salary_summary(postings),
         "topSkills": sorted(skills.items(), key=lambda kv: -kv[1])[:8],
         "sampleUrls": [p.url for p in postings if p.url][:3],
         "lastRetrievedAt": last.isoformat() + "Z" if last else None,
@@ -366,7 +393,10 @@ def penetration_windows(postings: list[MarketPosting], terms: list[str]) -> dict
         prev_start = now - timedelta(days=2 * days)
         cur_total = cur_hits = prev_total = prev_hits = 0
         for p in postings:
-            when = p.posted_at or p.retrieved_at
+            # dated postings only — retrieval time is not a market observation
+            when = p.posted_at
+            if not when:
+                continue
             hit = mentions_capability(p, terms)
             if when >= cur_start:
                 cur_total += 1
@@ -380,12 +410,14 @@ def penetration_windows(postings: list[MarketPosting], terms: list[str]) -> dict
 
 
 def cluster_alignment(title: str, search_terms: list[str] | None,
-                      clusters: list[dict]) -> dict:
+                      clusters: list[dict], vectors: dict | None = None) -> dict:
     """How strongly one candidate lines up with an emerging live-market
-    cluster: token similarity between the candidate's own title/search terms
-    and each discovered cluster key, scaled by how substantiated the cluster
-    is (postings observed). Everything here is computed from stored postings —
-    no category is seeded or hand-picked."""
+    cluster: similarity between the candidate's own title/search terms and
+    each discovered cluster (token overlap, or embedding similarity of the
+    canonical titles when vectors are provided), scaled by how substantiated
+    the cluster is (postings observed). Everything here is computed from
+    stored postings — no category is seeded or hand-picked."""
+    from ..llm import embeddings as emb
     best = {"alignment": 0.0, "cluster": None, "postings": 0, "companies": 0,
             "clustersAvailable": bool(clusters)}
     cand_keys = {cluster_key(title)} | {cluster_key(t) for t in (search_terms or [])}
@@ -397,14 +429,30 @@ def cluster_alignment(title: str, search_terms: list[str] | None,
         if not ctoks:
             continue
         sim = max(len(t & ctoks) / len(t | ctoks) for t in cand_token_sets)
+        canonical = c.get("canonicalTitle") or c["cluster"]
+        if vectors:
+            sim = max(sim, emb.similarity(vectors.get(title), vectors.get(canonical)))
         strength = min(1.0, (c.get("postings") or 0) / 15)
         score = round(sim * strength, 3)
         if score > best["alignment"]:
-            best.update(alignment=score,
-                        cluster=c.get("canonicalTitle") or c["cluster"],
+            best.update(alignment=score, cluster=canonical,
                         postings=int(c.get("postings") or 0),
                         companies=int(c.get("companies") or 0))
     return best
+
+
+def distinct_clusters(db: Session, geography: str = "*", days: int = 730,
+                      limit: int = 400) -> dict[str, str]:
+    """{cluster_key: sample normalized title} over recent stored postings —
+    the vocabulary the live market actually uses, for semantic matching."""
+    since = datetime.utcnow() - timedelta(days=days)
+    q = (db.query(MarketPosting.cluster_key,
+                  func.max(MarketPosting.title_norm))
+         .filter(MarketPosting.retrieved_at >= since))
+    if geography and geography != "*":
+        q = q.filter(MarketPosting.geography.in_([geography, "*"]))
+    rows = q.group_by(MarketPosting.cluster_key).limit(limit).all()
+    return {key: title for key, title in rows if key and key != "unclassified"}
 
 
 def emerging_clusters(db: Session, days: int = 90, min_postings: int = 5,
