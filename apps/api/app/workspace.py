@@ -492,6 +492,10 @@ def _saved(db: Session, session: DiscoverSession) -> list:
                     MaterialObject.saved.is_(True)).all())
 
 
+# tiles users can open in the current launch; everything else renders as an
+# explicit Coming soon (one place to flip as surfaces harden)
+LIVE_TILES = {"explore"}
+
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"
 ACTION_PRIORS = {
@@ -529,8 +533,13 @@ def rank_actions(db: Session, session: DiscoverSession, actions: list[dict]) -> 
         if a["id"] == "position" and clarity in ("Early", "Developing"):
             relevance = 1.15
         score = prior["value"] * relevance - prior["effort"]
-        out.append({**a, "score": round(score, 3)})
-    out.sort(key=lambda x: -x["score"])
+        # launch scope: only the Opportunity Map is live for users right now;
+        # every other tile ships visible but explicitly Coming soon — an
+        # honest label, not a tile that errors when tapped
+        out.append({**a, "score": round(score, 3),
+                    "comingSoon": a["id"] not in LIVE_TILES})
+    # available tiles first, then the coming-soon set, each by usefulness
+    out.sort(key=lambda x: (x["comingSoon"], -x["score"]))
     if out:
         out[0] = {**out[0], "mostUsefulNow": True,
                   "note": "Most useful right now — not the only right move."}

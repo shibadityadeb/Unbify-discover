@@ -1100,3 +1100,18 @@ body.dx-busy-on { cursor: progress; }
 .dx-path-adventure { background: rgba(192, 122, 69, .16); color: #8a5a2e; }
 .dx-path-entrepreneurial { background: rgba(151, 110, 160, .14); color: #6d4f74; }
 .dx-path-curiosity { background: rgba(151, 134, 110, .16); color: #6e6557; }
+
+/* ---- Coming-soon tiles: visible ambition, honest state ---- */
+.ws-action-soon,
+.ws-action-soon:hover {
+  opacity: 0.5;
+  cursor: default;
+  pointer-events: none;
+  filter: saturate(0.4);
+}
+.ws-soon-chip {
+  font-family: var(--sans); font-size: 11px; letter-spacing: 0.06em;
+  text-transform: uppercase; color: #8a8574;
+  border: 1px solid rgba(151, 134, 110, .35); border-radius: 999px;
+  padding: 3px 10px; white-space: nowrap; align-self: center;
+}
