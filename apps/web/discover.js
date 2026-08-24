@@ -1311,6 +1311,10 @@
         (ai.humanEssential || []).length ? `Stays human: ${esc(ai.humanEssential.slice(0, 3).join(", "))}` : "",
       ].filter(Boolean);
       if (aiBits.length) p.innerHTML += `<p class="dx-intel-ai">${aiBits.join(" · ")}</p>`;
+      const nature = prof.natureRead || [];
+      if (nature.length) {
+        p.innerHTML += `<p class="dx-intel-ai">How you work: ${nature.slice(0, 5).map(n => esc(n.phrase)).join(" · ")}</p>`;
+      }
       wrap.appendChild(p);
     }
 
@@ -1347,6 +1351,8 @@
           ${growthBits.length ? ` · ${esc(growthBits.join(" · "))}` : " · growth: insufficient historical data"}
           ${r.salary && r.salary.median ? ` · median ${esc(String(r.salary.median))} ${esc(r.salary.currency || "")}` : ""}
         </p>
+        ${r.emergingField ? `<p class="dx-intel-demand">Overlaps an emerging market category: <b>${esc(r.emergingField.cluster)}</b> · ${esc(String(r.emergingField.postings))} postings from ${esc(String(r.emergingField.companies))} companies</p>` : ""}
+        ${r.dispositionFit && (r.dispositionFit.drivers || []).length ? `<p class="dx-intel-demand">How this fits how you work: ${r.dispositionFit.drivers.map(dv => `${dv.direction === "supports" ? "✓" : "✗"} ${esc(dv.phrase)}`).join(" · ")}</p>` : ""}
         ${so.have && so.have.length ? `<p class="ws-poss-have">You already have: ${esc(so.have.concat(so.transferable || []).slice(0, 4).join(", "))}</p>` : ""}
         ${so.largestGap ? `<p class="ws-poss-missing">Largest gap: ${esc(so.largestGap)}</p>` : ""}
         ${ex.whyFitsYou ? `<p class="dx-intel-exp"><b>Why this fits you.</b> ${esc(ex.whyFitsYou)}</p>` : ""}

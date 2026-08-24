@@ -379,6 +379,34 @@ def penetration_windows(postings: list[MarketPosting], terms: list[str]) -> dict
     return out
 
 
+def cluster_alignment(title: str, search_terms: list[str] | None,
+                      clusters: list[dict]) -> dict:
+    """How strongly one candidate lines up with an emerging live-market
+    cluster: token similarity between the candidate's own title/search terms
+    and each discovered cluster key, scaled by how substantiated the cluster
+    is (postings observed). Everything here is computed from stored postings —
+    no category is seeded or hand-picked."""
+    best = {"alignment": 0.0, "cluster": None, "postings": 0, "companies": 0,
+            "clustersAvailable": bool(clusters)}
+    cand_keys = {cluster_key(title)} | {cluster_key(t) for t in (search_terms or [])}
+    cand_token_sets = [set(k.split()) for k in cand_keys if k != "unclassified"]
+    if not cand_token_sets:
+        return best
+    for c in clusters:
+        ctoks = set(str(c.get("cluster") or "").split())
+        if not ctoks:
+            continue
+        sim = max(len(t & ctoks) / len(t | ctoks) for t in cand_token_sets)
+        strength = min(1.0, (c.get("postings") or 0) / 15)
+        score = round(sim * strength, 3)
+        if score > best["alignment"]:
+            best.update(alignment=score,
+                        cluster=c.get("canonicalTitle") or c["cluster"],
+                        postings=int(c.get("postings") or 0),
+                        companies=int(c.get("companies") or 0))
+    return best
+
+
 def emerging_clusters(db: Session, days: int = 90, min_postings: int = 5,
                       min_companies: int = 3) -> list[dict]:
     """Clusters of normalized titles dense enough in the recent window to be a

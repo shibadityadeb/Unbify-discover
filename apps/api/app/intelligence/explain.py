@@ -20,9 +20,21 @@ def _fallback(rec: dict) -> dict:
         market_bits.append(f"official readings put demand {demand['direction']}")
     if demand.get("livePostings"):
         market_bits.append(f"{demand['livePostings']} live postings observed")
+    disp = rec.get("dispositionFit") or {}
+    nature_bit = ""
+    for d in disp.get("drivers") or []:
+        if d.get("direction") == "supports" and d.get("phrase"):
+            nature_bit = f" It also fits how you work — you lean toward {d['phrase']}."
+            break
+    else:
+        for d in disp.get("drivers") or []:
+            if d.get("direction") == "conflicts" and d.get("phrase"):
+                nature_bit = (" One honest tension: this shape pulls against "
+                              f"your leaning toward {d['phrase']}.")
+                break
     return {
         "whyFitsYou": (f"You already hold {int((match.get('overall') or 0) * 100)}% of what this "
-                       f"needs{' — notably ' + have if have else ''}."),
+                       f"needs{' — notably ' + have if have else ''}.{nature_bit}"),
         "whatToLearn": (f"The largest gap is {gap}." if gap
                         else "No major capability gap showed up against your profile."),
         "whyMarketMoves": ("; ".join(market_bits).capitalize() + "."
@@ -37,12 +49,14 @@ def _fallback(rec: dict) -> dict:
     }
 
 
-def explain(db: Session, rec: dict) -> dict:
+def explain(db: Session, rec: dict, nature: list[dict] | None = None) -> dict:
     out = gateway.generate(db, "recommendation_explain_v1", {
         "title": rec.get("title"), "type": rec.get("type"),
         "score": rec.get("score"), "skillOverlap": rec.get("skillOverlap"),
         "impact": rec.get("impact"), "demand": rec.get("demand"),
         "evidence": rec.get("evidence"),
+        "personNature": [d.get("phrase") for d in (nature or [])[:8]],
+        "dispositionFit": rec.get("dispositionFit"),
     })
     fb = _fallback(rec)
     if out and out.get("whyFitsYou"):

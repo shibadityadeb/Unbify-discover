@@ -208,6 +208,101 @@ def test_emerging_cluster_detection(db):
     assert any("workflow" in c["cluster"] for c in clusters), clusters
 
 
+def test_ranker_weights_sum_to_one():
+    from app.intelligence import ranker
+    assert abs(sum(ranker.WEIGHTS.values()) - 1.0) < 1e-9
+    assert "emergingAlignment" in ranker.WEIGHTS
+
+
+def test_cluster_alignment_is_computed_not_seeded():
+    from app.intelligence import market
+    clusters = [{"cluster": "ai engineer", "canonicalTitle": "AI Engineer",
+                 "postings": 15, "companies": 6}]
+    hit = market.cluster_alignment("AI Engineer", ["ai engineer jobs"], clusters)
+    assert hit["cluster"] == "AI Engineer" and hit["alignment"] == 1.0
+    miss = market.cluster_alignment("Pastry Chef", ["bakery"], clusters)
+    assert miss["alignment"] == 0.0 and miss["cluster"] is None
+    empty = market.cluster_alignment("AI Engineer", [], [])
+    assert empty["alignment"] == 0.0 and not empty["clustersAvailable"]
+
+
+def test_emerging_field_joins_profile_overlap_in_recommendations(db):
+    """The user-facing property: a profile that reaches into an emerging
+    live-market category gets a recommendation AT that intersection, scored
+    with a real emergingAlignment component — not a hardcoded title."""
+    from app.intelligence import market
+    now = datetime.utcnow()
+    items = [{"title": "AI Software Engineer", "organization": f"Firm{i}",
+              "url": f"https://jobs.example/{i}",
+              "date_posted": (now - timedelta(days=2 + i)).strftime("%Y-%m-%d")}
+             for i in range(6)]
+    market.store_postings(db, items, "ai software", "*")
+    out = run_pipeline(db, PROFILES["student"])   # works_with_software profile
+    aligned = [r for r in out["recommendations"] if r.get("emergingField")]
+    assert aligned, "profile ∩ emerging category produced no recommendation"
+    top = aligned[0]
+    assert "software" in top["emergingField"]["cluster"].lower()
+    assert top["scoreBreakdown"]["components"]["emergingAlignment"] > 0
+    # a profile with no bridge into the category is not dragged toward it
+    out_teacher = run_pipeline(db, PROFILES["teacher"])
+    for r in out_teacher["recommendations"]:
+        if r.get("emergingField"):
+            assert r["scoreBreakdown"]["components"]["emergingAlignment"] < 0.5
+
+
+ENTREPRENEUR_DIMS = {
+    "autonomy": {"estimate": 0.8, "confidence": 0.8, "variance": 0.1},
+    "risk_tolerance": {"estimate": 0.7, "confidence": 0.7, "variance": 0.1},
+    "sales_comfort": {"estimate": 0.6, "confidence": 0.6, "variance": 0.1},
+    "initiative": {"estimate": 0.7, "confidence": 0.7, "variance": 0.1},
+}
+STABILITY_DIMS = {
+    "stability": {"estimate": 0.8, "confidence": 0.8, "variance": 0.1},
+    "income_urgency": {"estimate": 0.7, "confidence": 0.7, "variance": 0.1},
+    "risk_tolerance": {"estimate": -0.6, "confidence": 0.7, "variance": 0.1},
+    "planning": {"estimate": 0.6, "confidence": 0.6, "variance": 0.1},
+}
+
+
+def test_disposition_fit_is_arithmetic_over_journey_estimates(db):
+    from app.intelligence import disposition
+    ent = disposition.read(make_session(db, dims=ENTREPRENEUR_DIMS))
+    stab = disposition.read(make_session(db, dims=STABILITY_DIMS))
+    biz = {"type": "business", "aiLeverage": 0.5}
+    job = {"type": "career", "aiLeverage": 0.5}
+    assert disposition.fit(biz, ent)["value"] > disposition.fit(biz, stab)["value"]
+    assert disposition.fit(job, stab)["value"] > disposition.fit(job, ent)["value"]
+    # no established dimensions → the component honestly says it knows nothing
+    none = disposition.fit(biz, disposition.read(make_session(db, dims={})))
+    assert none["known"] is False and none["value"] == 0.0
+    # low-confidence estimates never count
+    weak = disposition.read(make_session(db, dims={
+        "autonomy": {"estimate": 0.9, "confidence": 0.2, "variance": 0.5}}))
+    assert weak == []
+
+
+def test_nature_flows_into_recommendations(db):
+    """The journey's person-analysis shapes the result: recs carry a
+    dispositionFit with named drivers, the score component is real, and the
+    same skills rank business shapes differently for different people."""
+    from app.intelligence import pipeline
+    out = pipeline.run(db, make_session(
+        db, practical=dict(PROFILES["psychiatrist_founder"]), dims=ENTREPRENEUR_DIMS))
+    assert out["profile"]["natureRead"], "the nature read must ship with results"
+    with_fit = [r for r in out["recommendations"] if r.get("dispositionFit")]
+    assert with_fit, "recommendations must carry the disposition fit"
+    for r in with_fit:
+        assert r["scoreBreakdown"]["components"]["dispositionFit"] >= 0
+        assert all(d["phrase"] for d in r["dispositionFit"]["drivers"])
+    biz_ent = [r for r in out["recommendations"] if r["type"] == "business"]
+    out2 = pipeline.run(db, make_session(
+        db, practical=dict(PROFILES["psychiatrist_founder"]), dims=STABILITY_DIMS))
+    biz_stab = [r for r in out2["recommendations"] if r["type"] == "business"]
+    if biz_ent and biz_stab:
+        assert (biz_ent[0]["scoreBreakdown"]["components"]["dispositionFit"]
+                > biz_stab[0]["scoreBreakdown"]["components"]["dispositionFit"])
+
+
 def test_live_market_never_runs_in_tests_and_token_never_leaks(db):
     from app.intelligence import market, pipeline
     ok, why = market.live_available(db)
