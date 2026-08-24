@@ -114,11 +114,23 @@ def apply_evidence(
 
 
 def _detect_contradictions(session: DiscoverSession) -> None:
+    """A contradiction is a first-class object, not a low estimate: it keeps
+    the weight on BOTH sides, a severity (how much genuinely opposing
+    evidence coexists), the source mix that produced it, and when it
+    appeared — enough to explain later why the system probed it."""
     existing = {c["dim"] for c in (session.contradictions or [])}
     contradictions = list(session.contradictions or [])
     for dim, d in (session.dimensions or {}).items():
         if d.get("pos_w", 0) >= 1.1 and d.get("neg_w", 0) >= 1.1 and dim not in existing:
-            contradictions.append({"dim": dim, "explored": False})
+            contradictions.append({
+                "dim": dim, "explored": False,
+                "severity": round(min(d["pos_w"], d["neg_w"]), 2),
+                "positiveWeight": round(d["pos_w"], 2),
+                "negativeWeight": round(d["neg_w"], 2),
+                "sources": dict(d.get("sources") or {}),
+                "detectedAt": datetime.utcnow().isoformat() + "Z",
+                "ontologyVersion": ONTOLOGY_VERSION,
+            })
     session.contradictions = contradictions
 
 
