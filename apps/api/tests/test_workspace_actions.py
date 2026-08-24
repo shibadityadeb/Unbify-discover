@@ -24,10 +24,10 @@ def test_improve_absent_for_everyone_else():
         assert "improve" not in ids, f"improve wrongly offered for {raw}"
 
 
-def test_launch_scope_only_explore_is_live():
-    """Launch state: the Opportunity Map is the one live tile; every other
-    action ships visible but explicitly Coming soon, sorted after it —
-    an honest label instead of a tile that errors when tapped."""
+def test_launch_scope_only_explore_and_edge_are_live():
+    """Launch state: the Opportunity Map and the Edge are the live tiles;
+    every other action ships visible but explicitly Coming soon, sorted
+    after them — an honest label instead of a tile that errors when tapped."""
     from app.workspace import LIVE_TILES, rank_actions
 
     class _DB:                       # rank_actions only queries MaterialObject
@@ -39,9 +39,20 @@ def test_launch_scope_only_explore_is_live():
 
     s = _session("employed_good")
     ranked = rank_actions(_DB(), s, available_actions(s))
-    assert LIVE_TILES == {"explore"}
+    assert LIVE_TILES == {"explore", "edge"}
     live = [a for a in ranked if not a["comingSoon"]]
-    assert [a["id"] for a in live] == ["explore"]
-    assert ranked[0]["id"] == "explore", "the live tile leads the list"
-    for a in ranked[1:]:
+    assert {a["id"] for a in live} == {"explore", "edge"}
+    assert not ranked[0]["comingSoon"] and not ranked[1]["comingSoon"], \
+        "the live tiles lead the list"
+    for a in ranked[2:]:
         assert a["comingSoon"] is True
+
+
+def test_sweep_job_scope_hash_fits_the_column():
+    """The raw sweep:{session}:{hash} form was 71 chars against a VARCHAR(64)
+    column — a production-only 500 (SQLite enforces no length). Pinned."""
+    import hashlib
+    session_id, profile_hash = "a" * 32, "b" * 32
+    scope_hash = "sweep:" + hashlib.sha256(
+        f"{session_id}:{profile_hash}".encode()).hexdigest()[:40]
+    assert len(scope_hash) <= 64

@@ -169,6 +169,8 @@ def test_request_path_defers_sweep_and_worker_completes_it(db, monkeypatch):
     job = db.get(IntelligenceJob, lm["jobId"])
     assert job is not None and job.job_type == "live_market_sweep"
     assert job.scope["queries"], "the queued sweep must carry this profile's queries"
+    assert len(job.scope_hash) <= 64, \
+        "scope_hash must fit its VARCHAR(64) column — SQLite won't catch it, Postgres 500s"
 
     # a second request while the sweep is pending reuses the SAME job
     out2 = pipeline.run(db, s, force=True)
