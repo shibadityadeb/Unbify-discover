@@ -28,7 +28,9 @@ class IncompatibleArtifact(Exception):
 
 class ServingBanditPolicy:
     def __init__(self, artifact: dict, version: str,
+                 feature_version: str = "ctx_numeric_v1",
                  rng: random.Random | None = None):
+        self.feature_version = feature_version
         if (artifact or {}).get("algorithm") != "linucb":
             raise IncompatibleArtifact("unknown algorithm")
         keys = artifact.get("feature_keys")
