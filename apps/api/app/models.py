@@ -1096,3 +1096,16 @@ class DiscoveryCache(Base):
     profile_hash: Mapped[str] = mapped_column(String(64), index=True)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class EmbeddingCache(Base):
+    """One embedding per (model, normalized text) — computed once, reused by
+    every session. Similarity math happens in Python over small candidate
+    sets, so the vector is stored as plain JSON; pgvector indexing is not
+    needed for this cache."""
+    __tablename__ = "embedding_cache"
+    text_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    model: Mapped[str] = mapped_column(String(80), index=True)
+    text: Mapped[str] = mapped_column(String(300))
+    vector: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

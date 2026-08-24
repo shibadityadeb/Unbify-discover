@@ -27,6 +27,7 @@ def components(match: dict, impact_read: dict, demand: dict, live: dict,
     made-up middle value."""
     sig = demand.get("officialSignal") or {}
     market_demand = 0.0
+    market_demand_known = bool(sig) or demand.get("livePostings", 0) > 0
     if sig.get("confidence", 0) >= 0.4:
         market_demand = float(sig["value"])
     elif demand.get("livePostings", 0) >= 20:
@@ -56,6 +57,7 @@ def components(match: dict, impact_read: dict, demand: dict, live: dict,
     return {
         "skillOverlap": float(match.get("overall") or 0),
         "marketDemand": round(market_demand, 3),
+        "marketDemandKnown": market_demand_known,
         "yoyGrowth": round(yoy, 3) if yoy_known else 0.0,
         "yoyKnown": yoy_known,
         "aiLeverage": float(impact_read.get("aiLeverage") or 0),
@@ -70,13 +72,37 @@ def components(match: dict, impact_read: dict, demand: dict, live: dict,
     }
 
 
+# components that can honestly be absent, and the flag that says whether the
+# evidence behind them exists. A component always present has no flag.
+_KNOWN_FLAG = {
+    "marketDemand": "marketDemandKnown",
+    "yoyGrowth": "yoyKnown",
+    "economic": "economicKnown",
+    "emergingAlignment": "emergingKnown",
+    "dispositionFit": "dispositionKnown",
+}
+
+
 def score(comps: dict, weights: dict | None = None) -> dict:
+    """Weighted mean over the components whose evidence EXISTS, renormalized
+    to that coverage. A role too new for official statistics is not scored as
+    if the missing statistic said zero — the score covers what is known, and
+    the breakdown says exactly how much that is."""
     w = weights or WEIGHTS
-    total = sum(w[k] * float(comps.get(k) or 0) for k in w)
-    return {"score": round(total * 100),
+    known = {k: bool(comps.get(_KNOWN_FLAG[k], False)) if k in _KNOWN_FLAG else True
+             for k in w}
+    covered = sum(w[k] for k in w if known[k])
+    total = sum(w[k] * float(comps.get(k) or 0) for k in w if known[k])
+    return {"score": round(total / covered * 100) if covered else 0,
             "weights": w,
             "components": {k: comps.get(k) for k in w},
+            "coverage": {
+                "scoredOn": sorted(k for k in w if known[k]),
+                "unscored": sorted(k for k in w if not known[k]),
+                "weightCovered": round(covered, 2),
+            },
             "notes": [n for n in (
+                None if known["marketDemand"] else "demand component: no official signal and no live postings",
                 None if comps.get("yoyKnown") else "growth component: insufficient historical data",
                 None if comps.get("economicKnown") else "economic component: no salary evidence",
                 None if comps.get("emergingKnown") else "emerging component: no live cluster observations",

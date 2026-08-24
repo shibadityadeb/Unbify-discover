@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from ..llm import embeddings as emb
 from ..models import DiscoverSession, DiscoveryCache
 from . import candidates as cand_svc
 from . import disposition as disposition_svc
@@ -22,6 +23,36 @@ from . import ranker
 
 RECOMMENDATION_TTL_HOURS = 24
 MAX_LIVE_QUERIES = 6          # cost control: per recompute, not per page view
+# calibrated embedding similarity (0..1 after the cosine floor) at which a
+# stored cluster counts as the same category as a candidate title
+SEMANTIC_MATCH = 0.55
+
+
+def _semantic_context(db: Session, user_caps: list[str], candidates: list[dict],
+                      emerging: list[dict], geography: str) -> tuple[dict | None, dict]:
+    """One batched embedding call covering every string similarity will
+    compare this recompute: capabilities on both sides, candidate titles and
+    search terms, emerging canonical titles, and the live market's own title
+    vocabulary. Returns (vectors|None, {cluster_key: sample title})."""
+    clusters = market.distinct_clusters(db, geography)
+    texts = list(user_caps) + [c["canonicalTitle"] for c in emerging] \
+        + list(clusters.values())
+    for c in candidates:
+        texts.append(c["title"])
+        texts.extend(c.get("requiredCapabilities") or [])
+        texts.extend(c.get("searchTerms") or [])
+    vectors = emb.embed_map(db, texts)
+    return vectors, clusters
+
+
+def _semantic_keys(title: str, vectors: dict | None,
+                   clusters: dict[str, str]) -> set[str]:
+    """Cluster keys whose sample title is semantically the candidate's title."""
+    if not vectors or not vectors.get(title):
+        return set()
+    tvec = vectors[title]
+    return {key for key, sample in clusters.items()
+            if emb.similarity(tvec, vectors.get(sample)) >= SEMANTIC_MATCH}
 
 
 def _cached(db: Session, session: DiscoverSession, h: str) -> dict | None:
@@ -38,7 +69,12 @@ def _cached(db: Session, session: DiscoverSession, h: str) -> dict | None:
     return payload
 
 
-def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
+def run(db: Session, session: DiscoverSession, force: bool = False,
+        sweep: str = "defer") -> dict:
+    """sweep="defer" (request path): never call the live market inline —
+    enqueue a sweep job, answer now from stored + official evidence, and let
+    the recompute after the sweep replace the cache. sweep="inline" (worker
+    path): run the queries here."""
     prof_payload = profile_svc.extract(db, session)
     h = prof_payload["profileHash"]
     if not force:
@@ -59,12 +95,13 @@ def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
     geography = (profile.get("location") or "").strip() or "*"
     qs = query_svc.generate(profile, gen["candidates"], geography)
 
-    # live market sweep, bounded by query count AND wall clock — a recompute
-    # happens at most daily per profile, but must never hang the request
+    # live market sweep: inline only in the worker, bounded by query count
+    # AND wall clock; the request path defers it to a job instead of hanging
     import time as _time
     live_runs = []
+    sweep_job_id = None
     live_ok, live_why = market.live_available(db)
-    if live_ok:
+    if live_ok and sweep == "inline":
         sweep_deadline = _time.monotonic() + 75
         for q in qs["queries"][:MAX_LIVE_QUERIES]:
             if _time.monotonic() >= sweep_deadline:
@@ -72,21 +109,36 @@ def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
                                   "why": "sweep time budget exhausted"})
                 continue
             live_runs.append({"query": q, **market.search(db, q, geography)})
+    elif live_ok:
+        from ..world import jobs as job_queue
+        from . import sweep_runner
+        job = job_queue.enqueue(
+            db, "live_market_sweep",
+            {"sessionId": session.id, "geography": geography,
+             "queries": qs["queries"][:MAX_LIVE_QUERIES], "profileHash": h},
+            scope_hash=f"sweep:{session.id}:{h}")
+        sweep_job_id = job.id
+        sweep_runner.kick()
 
     user_caps = profile_svc.capability_names(profile)
+    vectors, cluster_vocab = _semantic_context(db, user_caps, gen["candidates"],
+                                               emerging, geography)
     recs = []
     for c in gen["candidates"]:
-        match = matcher.overlap(user_caps, c["requiredCapabilities"])
+        match = matcher.overlap(user_caps, c["requiredCapabilities"], vectors)
         impact_read = impact_svc.analyze(db, c)
         official = evidence_svc.official_evidence(db, c["title"])
         cand_queries = (c.get("searchTerms") or [])[:3] or [c["title"].lower()]
-        live = evidence_svc.live_evidence(db, c["title"], cand_queries, geography)
+        live = evidence_svc.live_evidence(
+            db, c["title"], cand_queries, geography,
+            semantic_keys=_semantic_keys(c["title"], vectors, cluster_vocab))
         demand = evidence_svc.demand_summary(official, live)
         demand["officialGrowthPcts"] = [
             float(str(e["value"]).strip("+%")) for e in official["entries"]
             if e.get("metric") == "employment growth projection"
             and str(e.get("value", "")).strip("+%").replace(".", "", 1).isdigit()]
-        emg = market.cluster_alignment(c["title"], c.get("searchTerms"), emerging)
+        emg = market.cluster_alignment(c["title"], c.get("searchTerms"), emerging,
+                                       vectors)
         disp = disposition_svc.fit(c, nature)
         comps = ranker.components(match, impact_read, demand, live, emg, disp)
         scored = ranker.score(comps)
@@ -142,8 +194,14 @@ def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
             "candidateBasis": gen["basis"],
             "geography": geography,
             "queries": qs["queries"],
-            "liveMarket": ({"enabled": True, "runs": live_runs} if live_ok
-                           else {"enabled": False, "why": live_why}),
+            "liveMarket": (
+                {"enabled": False, "why": live_why} if not live_ok
+                else {"enabled": True, "runs": live_runs} if sweep == "inline"
+                else {"enabled": True, "state": "refreshing",
+                      "jobId": sweep_job_id,
+                      "note": "live sweep running in the background — stored "
+                              "and official evidence shown meanwhile"}),
+            "semanticMatching": bool(vectors),
             "weights": ranker.WEIGHTS,
             "computedAt": datetime.utcnow().isoformat() + "Z",
         },

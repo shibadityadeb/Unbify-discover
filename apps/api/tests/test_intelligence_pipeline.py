@@ -139,10 +139,15 @@ def test_every_recommendation_carries_score_breakdown_and_state(db):
     for r in out["recommendations"]:
         bd = r["scoreBreakdown"]
         assert bd["weights"] == ranker.WEIGHTS
-        # reproducible: recomputing from the shipped components gives the score
+        # reproducible: recomputing from the shipped components + coverage
+        # gives the score (weighted mean renormalized to known evidence)
+        scored_on = bd["coverage"]["scoredOn"]
+        covered = sum(ranker.WEIGHTS[k] for k in scored_on)
         recomputed = round(sum(ranker.WEIGHTS[k] * float(bd["components"][k] or 0)
-                               for k in ranker.WEIGHTS) * 100)
+                               for k in scored_on) / covered * 100) if covered else 0
         assert recomputed == r["score"]
+        # a component excluded from scoring is named, never silently dropped
+        assert set(bd["coverage"]["unscored"]) == set(ranker.WEIGHTS) - set(scored_on)
         # separate metrics, never conflated
         assert {"aiLeverage", "automationRisk", "humanAdvantage"} <= set(r["impact"])
         if not r["evidence"]:

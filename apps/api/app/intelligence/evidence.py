@@ -67,11 +67,14 @@ def official_evidence(db: Session, title: str) -> dict:
 
 
 def live_evidence(db: Session, title: str, queries: list[str],
-                  geography: str = "*") -> dict:
+                  geography: str = "*",
+                  semantic_keys: set[str] | None = None) -> dict:
     """Tier 3: statistics over stored live postings relevant to this candidate
-    — its own search terms plus title-matched postings from the whole sweep —
-    with rolling-window changes computed from the rows."""
-    postings = market.candidate_postings(db, title, queries, geography)
+    — its own search terms, title-matched postings from the whole sweep, and
+    clusters matched semantically upstream — with rolling-window changes
+    computed from the rows."""
+    postings = market.candidate_postings(db, title, queries, geography,
+                                         semantic_keys=semantic_keys)
     st = market.postings_stats(db, postings)
     changes = growth.window_comparison(st["windows"])
     entries = []

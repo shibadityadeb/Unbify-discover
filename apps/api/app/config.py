@@ -36,6 +36,14 @@ class Settings:
     litellm_key: str = field(default_factory=lambda: os.environ.get("LITELLM_KEY", ""))
     litellm_base_url: str = "https://litellm.gtor.app/v1"
     litellm_model: str = "gpt-5.6-luna"
+    litellm_embedding_model: str = field(default_factory=lambda: os.environ.get(
+        "LITELLM_EMBEDDING_MODEL", "text-embedding-3-small"))
+    embeddings_enabled: bool = field(default_factory=lambda: os.environ.get(
+        "EMBEDDINGS_ENABLED", "1") == "1")
+    # journey policy exploration: probability mass spent on non-greedy eligible
+    # actions so logged decisions carry real propensities for off-policy work
+    policy_exploration_rate: float = field(default_factory=lambda: float(
+        os.environ.get("POLICY_EXPLORATION_RATE", "0.08")))
     session_secret: str = field(default_factory=lambda: os.environ.get("SESSION_SECRET", "dev-only-secret"))
     google_client_id: str = field(default_factory=lambda: os.environ.get("GOOGLE_CLIENT_ID", ""))
     # live market discovery (server-side only; the token never leaves the API)

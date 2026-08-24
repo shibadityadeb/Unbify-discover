@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime
 
 from sqlalchemy.orm import Session
@@ -146,6 +147,34 @@ def _fallback_profile(db: Session, session: DiscoverSession, xin: dict) -> dict:
     return p
 
 
+_INFERRED_CONFIDENCE_FACTOR = 0.75
+
+
+def _ground_capabilities(profile: dict, xin: dict) -> dict:
+    """Provenance check: a capability whose words appear nowhere in the
+    person's own evidence is an inference, not a statement. Inferred
+    capabilities are kept — decomposition is the extractor's whole job — but
+    each is labeled, and its confidence is tempered, so downstream overlap
+    never weighs a model guess like a stated fact."""
+    corpus = " ".join([
+        str(xin.get("currentOccupationTitle") or ""),
+        str(xin.get("currentStatus") or ""),
+        json.dumps(xin.get("professional") or {}),
+        json.dumps(xin.get("facts") or {}),
+        json.dumps(xin.get("situation") or {}),
+        " ".join(str(a) for a in (xin.get("assets") or [])),
+        " ".join(xin.get("freeTextAnswers") or []),
+    ]).lower()
+    corpus_tokens = set(re.findall(r"[a-z]{3,}", corpus))
+    for c in profile.get("capabilities", []):
+        tokens = set(re.findall(r"[a-z]{3,}", c.get("name", "")))
+        stated = bool(tokens & corpus_tokens)
+        c["provenance"] = "stated" if stated else "inferred"
+        if not stated:
+            c["confidence"] = round(c["confidence"] * _INFERRED_CONFIDENCE_FACTOR, 2)
+    return profile
+
+
 def extract(db: Session, session: DiscoverSession, force: bool = False) -> dict:
     """Profile + provenance. Cached by input hash; LLM first, fallback always
     available. The returned dict carries how it was produced."""
@@ -163,6 +192,7 @@ def extract(db: Session, session: DiscoverSession, force: bool = False) -> dict:
         profile, basis = _normalize(out), "llm"
     else:
         profile, basis = _fallback_profile(db, session, xin), "deterministic_fallback"
+    profile = _ground_capabilities(profile, xin)
     payload = {"profile": profile, "basis": basis, "profileHash": h,
                "extractedAt": datetime.utcnow().isoformat() + "Z"}
     db.add(DiscoveryCache(session_id=session.id, kind="profile",

@@ -1,20 +1,27 @@
 """Adaptive Experience Policy.
 
-Policy V0 is deterministic and information-gain driven. Every decision logs
-context, eligible actions, the chosen action, its propensity and the policy
-version — the substrate for offline evaluation and the contextual bandit
-(implemented in ml/policies/linucb.py, inactive until real data exists)."""
+Policy V0 is information-gain driven with a small exploration rate: with
+probability ε an eligible non-greedy action is chosen uniformly, and every
+decision logs its TRUE propensity (1-ε+ε/K for the greedy action, ε/K
+otherwise). Without that stochasticity the logged dataset carries propensity
+1.0 everywhere and off-policy evaluation of any future policy (the contextual
+bandit in ml/policies/linucb.py) is mathematically impossible — a
+deterministic log can never answer "what would have happened otherwise".
+Exploration only ever picks from ELIGIBLE actions, which are already gated
+for safety and journey coherence."""
 from __future__ import annotations
 
+import random
 from abc import ABC, abstractmethod
 
 from sqlalchemy.orm import Session
 
+from .config import settings
 from .models import DiscoverSession, PolicyDecision
 from .signals import information_gain_estimate, thinnest_dims, total_evidence
 from .dimensions import CHAPTER_FOCUS
 
-POLICY_VERSION = "rule_v0"
+POLICY_VERSION = "rule_v1_eps"
 
 # safe approved action catalog — the policy can never invent actions
 ACTION_CATALOG = [
@@ -66,13 +73,27 @@ class ExperiencePolicy(ABC):
 class RuleBasedExperiencePolicy(ExperiencePolicy):
     version = POLICY_VERSION
 
+    def __init__(self, exploration: float | None = None,
+                 rng: random.Random | None = None):
+        self.exploration = (settings.policy_exploration_rate
+                            if exploration is None else exploration)
+        self.rng = rng or random.Random()
+
     def choose_action(self, context: dict, eligible_actions: list[str]) -> tuple[str, float, dict]:
         values: dict[str, float] = {}
         for action in eligible_actions:
             values[action] = self._candidate_value(action, context)
-        chosen = max(values, key=values.get)
-        # deterministic policy: chosen with certainty (propensity 1.0)
-        return chosen, 1.0, values
+        greedy = max(values, key=values.get)
+        k = len(eligible_actions)
+        eps = self.exploration if k > 1 else 0.0
+        if eps and self.rng.random() < eps:
+            chosen = eligible_actions[self.rng.randrange(k)]
+        else:
+            chosen = greedy
+        # the TRUE probability this decision procedure picks `chosen` —
+        # logged so off-policy estimators can reweight it later
+        propensity = (1 - eps) + eps / k if chosen == greedy else eps / k
+        return chosen, round(propensity, 4), values
 
     def _candidate_value(self, action: str, ctx: dict) -> float:
         info_gain = ctx.get("info_gain", {}).get(action, 0.3)

@@ -1380,9 +1380,11 @@
     const note = document.createElement("p");
     note.className = "ws-poss-honesty";
     const live = meta.liveMarket || {};
-    note.textContent = (live.enabled
-      ? "Ranked by a fixed, published formula over your skill overlap and the market evidence above."
-      : `Live market signals unavailable (${live.why || "disabled"}) — showing capability fit and official readings only.`);
+    note.textContent = (!live.enabled
+      ? `Live market signals unavailable (${live.why || "disabled"}) — showing capability fit and official readings only.`
+      : live.state === "refreshing"
+        ? "Ranked by a fixed, published formula. A live market sweep is running in the background — stored and official evidence shown meanwhile; check back shortly for fresh postings."
+        : "Ranked by a fixed, published formula over your skill overlap and the market evidence above.");
     wrap.appendChild(note);
   }
 
