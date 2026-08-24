@@ -26,6 +26,11 @@ def _clean(c: dict) -> dict | None:
     return {
         "title": str(c["title"]).strip()[:120],
         "type": ctype,
+        # where this hypothesis came from — the canonical catalog or
+        # generative discovery; both pass the SAME validation and ranking
+        "origin": (str(c.get("origin"))[:60]
+                   if str(c.get("origin", "")).startswith("canonical:")
+                   else "generated"),
         "requiredCapabilities": [str(x).lower().strip()[:60]
                                  for x in (c.get("required_capabilities") or c.get("requiredCapabilities") or [])][:12],
         "whyFromProfile": str(c.get("why_from_profile") or c.get("whyFromProfile") or "")[:300],
@@ -89,6 +94,55 @@ def _emerging_candidates(profile: dict, caps: list[str],
             "search_terms": [str(title).lower()],
         }))
     return [c for c in out if c][:3]
+
+
+# canonical pathway types → candidate types; business shapes stay gated on
+# the person's stated entrepreneurial intent (a hard constraint semantics
+# can never override)
+_PATHWAY_TO_TYPE = {"career": "career", "consulting": "business",
+                    "entrepreneurship": "business", "builder": "transition"}
+
+
+def _canonical_candidates(db: Session, session: DiscoverSession,
+                          profile: dict, limit: int = 3) -> list[dict]:
+    """Hybrid retrieval (V2 §18): structured catalog opportunities whose dim
+    preferences this journey's MEASURED state supports, passed through the
+    catalog's own hard filters, then normalized into the same candidate
+    shape and ranked by the same pipeline. The catalog proposes — evidence
+    still decides; the generative path remains alongside."""
+    try:
+        from ..opportunities import retrieve_candidates
+        rows = retrieve_candidates(db, session)
+    except Exception:
+        return []
+    dims = session.dimensions or {}
+    intent = profile.get("entrepreneurial_intent", "none")
+    scored = []
+    for o in rows:
+        ctype = _PATHWAY_TO_TYPE.get(o.pathway_type, "career")
+        if ctype == "business" and intent == "none":
+            continue
+        fit = total_w = 0.0
+        for dim, w in (o.preferred_features or {}).items():
+            d = dims.get(dim, {})
+            fit += d.get("estimate", 0.0) * d.get("confidence", 0.0) * w
+            total_w += abs(w)
+        fit = fit / total_w if total_w else 0.0
+        if fit > 0.05:                     # measured support, not a default
+            scored.append((fit, o, ctype))
+    out = []
+    for fit, o, ctype in sorted(scored, key=lambda x: -x[0])[:limit]:
+        out.append(_clean({
+            "title": o.title, "type": ctype, "origin": f"canonical:{o.id}",
+            "required_capabilities": [str(g).lower() for g in (o.skill_gaps or [])][:8],
+            "why_from_profile": (o.value_proposition or o.description or "")[:280]
+                                or "a catalog path your measured leanings support",
+            "ai_leverage": float(o.ai_leverage_score or 0.5),
+            "automation_risk": 0.5, "human_advantage":
+                float(o.human_differentiation_score or 0.5),
+            "search_terms": [o.title.lower()],
+        }))
+    return [c for c in out if c]
 
 
 def _fallback_candidates(db: Session, session: DiscoverSession, profile: dict,
@@ -179,14 +233,19 @@ def generate(db: Session, session: DiscoverSession, profile_payload: dict,
         "person_nature": disposition_svc.nature_summary(nature or []),
         "note": "generate candidates only; a separate layer validates against market data",
     })
+    canonical = _canonical_candidates(db, session, profile)
     if out and isinstance(out.get("candidates"), list):
         cands = _dedupe([c for c in (_clean(x) for x in out["candidates"]) if c])
         if cands:
             # the profile ∩ emerging-market intersection must survive even when
-            # the model under-proposes it — composed, deduped, never forced
+            # the model under-proposes it — composed, deduped, never forced —
+            # and canonical catalog retrieval rides alongside (hybrid, V2)
             caps = profile_svc.capability_names(profile)
             cands = _dedupe(cands + _emerging_candidates(profile, caps[:6],
-                                                         emerging or []))
+                                                         emerging or [])
+                            + canonical)
             return {"candidates": cands[:14], "basis": "llm"}
-    return {"candidates": _fallback_candidates(db, session, profile, emerging)[:14],
+    return {"candidates": _dedupe(
+                _fallback_candidates(db, session, profile, emerging)
+                + canonical)[:14],
             "basis": "deterministic_fallback"}

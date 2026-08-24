@@ -22,11 +22,15 @@ RELIABILITY_BY_KIND = {
     "explicit_fact": 1.0, "correction": 0.95, "calibration": 0.85,
     "professional_history": 0.8, "behavioral_choice": 0.55,
     "free_text_extraction": 0.5, "outcome": 0.9,
+    # meaning-similarity against construct anchors: the weakest tier by
+    # design — it supports, it never decides (Human Representation V2)
+    "semantic_inference": 0.35,
 }
 
 SOURCE_TO_KIND = {
     "calibration_agree": "calibration", "calibration_partial": "calibration",
     "calibration_correction": "correction", "micro_reflection": "free_text_extraction",
+    "semantic_inference": "semantic_inference",
 }
 
 

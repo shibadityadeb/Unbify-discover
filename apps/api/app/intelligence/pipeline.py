@@ -45,6 +45,19 @@ def _semantic_context(db: Session, user_caps: list[str], candidates: list[dict],
     return vectors, clusters
 
 
+def _semantic_fit_context(db: Session, profile: dict, nature: list[dict],
+                          candidates: list[dict]):
+    """Vectors for the person↔opportunity semantic surfaces (V2). One extra
+    batched call covering the person texts; candidate texts are already in
+    the main batch's cache, so this is cheap. None when embeddings are off."""
+    from .. import semantics
+    person = semantics.person_texts(profile, nature)
+    texts = list(person)
+    for c in candidates:
+        texts.extend(semantics.opportunity_texts(c))
+    return person, emb.embed_map(db, texts)
+
+
 def _semantic_keys(title: str, vectors: dict | None,
                    clusters: dict[str, str]) -> set[str]:
     """Cluster keys whose sample title is semantically the candidate's title."""
@@ -140,6 +153,9 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
     user_caps = profile_svc.capability_names(profile)
     vectors, cluster_vocab = _semantic_context(db, user_caps, gen["candidates"],
                                                emerging, geography)
+    from .. import semantics
+    person_surface, fit_vectors = _semantic_fit_context(db, profile, nature,
+                                                        gen["candidates"])
     recs = []
     for c in gen["candidates"]:
         match = matcher.overlap(user_caps, c["requiredCapabilities"], vectors)
@@ -157,11 +173,15 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
         emg = market.cluster_alignment(c["title"], c.get("searchTerms"), emerging,
                                        vectors)
         disp = disposition_svc.fit(c, nature)
-        comps = ranker.components(match, impact_read, demand, live, emg, disp)
+        sem_fit = semantics.semantic_fit(fit_vectors, person_surface,
+                                         semantics.opportunity_texts(c))
+        comps = ranker.components(match, impact_read, demand, live, emg, disp,
+                                  sem_fit)
         scored = ranker.score(comps)
         evidence_entries = official["entries"] + live["entries"]
         rec = {
             "title": c["title"], "type": c["type"],
+            "origin": c.get("origin", "generated"),
             "path": _path(c["type"], float(match.get("overall") or 0),
                           float(impact_read.get("aiLeverage") or 0)),
             "whyFromProfile": c["whyFromProfile"],

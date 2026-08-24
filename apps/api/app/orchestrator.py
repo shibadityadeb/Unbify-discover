@@ -415,11 +415,22 @@ def _apply_typed_response(db, session, inst, response, counters):
                     director.observe(db, session, {"kind": "eligibility_changed",
                                                    "fact": "what you told us about your work"})
             else:
+                llm_dims: set[str] = set()
                 extraction = gateway.generate(db, "micro_reflection_extraction_v1",
                                               {"prompt": c.get("headline"), "text": text})
                 if extraction and extraction.get("signals"):
                     clean = [s for s in extraction["signals"][:3] if isinstance(s, dict)]
                     apply_evidence(db, session, clean, "micro_reflection", inst.id, response.id)
+                    llm_dims = {s.get("dim") for s in clean if s.get("dim")}
+                # semantic reading against the construct anchors: works with
+                # the LLM away, and a construct the extractor already updated
+                # for THIS response is excluded — never counted twice
+                from . import semantics
+                sem = semantics.candidate_evidence(
+                    semantics.score_text(db, text), exclude_dims=llm_dims)
+                if sem:
+                    apply_evidence(db, session, sem, "semantic_inference",
+                                   inst.id, response.id)
         counters["since_reveal"] = counters.get("since_reveal", 0) + 1
 
     elif itype == "clarification":
