@@ -202,6 +202,9 @@ class PolicyDecision(Base):
     action_values: Mapped[dict] = mapped_column(JSON, default=dict)
     reward_components: Mapped[dict] = mapped_column(JSON, default=dict)
     reward_version: Mapped[str] = mapped_column(String(20), default="reward_v1")
+    # which feature/context contract produced this decision — required for a
+    # later offline evaluator to rebuild the exact vector the policy saw
+    feature_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 

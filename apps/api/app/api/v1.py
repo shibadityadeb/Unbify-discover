@@ -684,6 +684,17 @@ def _internal_guard(request: Request) -> None:
         raise HTTPException(403, "internal endpoint")
 
 
+@router.get("/internal/intelligence/status")
+def intelligence_status(request: Request, db: Session = Depends(get_db)):
+    """Deployment diagnostic: proves whether online intelligence is live —
+    which policy type is deciding, its version and feature contract, whether
+    it came from the model registry, and whether the baseline had to stand
+    in. Metadata only; no model internals, no user data."""
+    _internal_guard(request)
+    from .. import policy_loader
+    return policy_loader.status(db)
+
+
 @router.post("/internal/intelligence/sources/{source_id}/refresh")
 def refresh_source(source_id: str, request: Request, db: Session = Depends(get_db)):
     _internal_guard(request)

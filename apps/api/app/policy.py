@@ -22,6 +22,9 @@ from .signals import information_gain_estimate, thinnest_dims, total_evidence
 from .dimensions import CHAPTER_FOCUS
 
 POLICY_VERSION = "rule_v1_eps"
+# the context contract build_context produces — logged with every decision so
+# offline evaluation can rebuild exactly what the policy saw
+POLICY_CONTEXT_VERSION = "ctx_v1"
 
 # the baseline's value function is CONFIGURATION, not scattered constants:
 # one versioned dict, logged with every decision via the policy version, so a
@@ -88,6 +91,7 @@ class ExperiencePolicy(ABC):
 
 class RuleBasedExperiencePolicy(ExperiencePolicy):
     version = POLICY_VERSION
+    feature_version = POLICY_CONTEXT_VERSION
 
     def __init__(self, exploration: float | None = None,
                  rng: random.Random | None = None):
@@ -282,6 +286,7 @@ def decide(db: Session, session: DiscoverSession, policy: ExperiencePolicy) -> P
         context={k: v for k, v in context.items() if k != "info_gain"} | {"info_gain": context["info_gain"]},
         eligible_actions=eligible, chosen_action=action,
         propensity=propensity, action_values=values,
+        feature_version=getattr(policy, "feature_version", POLICY_CONTEXT_VERSION),
     )
     db.add(decision)
     db.flush()
