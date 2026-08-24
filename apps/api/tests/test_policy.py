@@ -12,6 +12,18 @@ def make_session(state="SELF_DISCOVERY", **kw):
                            engagement={"skipped": 0}, used_definitions=[])
 
 
+def test_default_policy_is_deterministic_in_test_env():
+    """Exploration is a production behavior: the no-arg policy (what the live
+    orchestrator constructs) must never randomize a test journey."""
+    p = RuleBasedExperiencePolicy()
+    assert p.exploration == 0.0
+    s = make_session()
+    ctx = build_context(s)
+    elig = eligible_actions(s, ctx)
+    choices = {p.choose_action(ctx, elig)[0] for _ in range(20)}
+    assert len(choices) == 1
+
+
 def test_policy_is_deterministic_without_exploration():
     s = make_session()
     ctx = build_context(s)

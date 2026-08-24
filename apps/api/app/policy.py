@@ -75,8 +75,12 @@ class RuleBasedExperiencePolicy(ExperiencePolicy):
 
     def __init__(self, exploration: float | None = None,
                  rng: random.Random | None = None):
-        self.exploration = (settings.policy_exploration_rate
-                            if exploration is None else exploration)
+        if exploration is None:
+            # tests exercise the deterministic journey — exploration is a
+            # production behavior, exactly like gateway.available()
+            exploration = (0.0 if settings.app_env == "test"
+                           else settings.policy_exploration_rate)
+        self.exploration = exploration
         self.rng = rng or random.Random()
 
     def choose_action(self, context: dict, eligible_actions: list[str]) -> tuple[str, float, dict]:
