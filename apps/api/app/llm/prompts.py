@@ -259,6 +259,26 @@ Ground every candidate in their ACTUAL capabilities — a carpenter gets
 construction technology, digital fabrication, AI-assisted estimation; NOT
 generic software jobs. Respect constraints and location.
 
+Treat interests, ai_experience and career_goals as DIRECTION: someone whose
+capabilities are in SaaS software and whose interests show they follow AI
+warrants candidates at that intersection (e.g. AI engineering), not only
+capability-mirror roles.
+
+The input may include "person_nature" — the journey's measured read of how
+this person works, as plain leanings with strength. Let it shape the FORM of
+what you propose: someone leaning toward setting their own hours and real
+bets warrants independent and business shapes; someone leaning toward steady
+money and planning warrants employed roles with clear paths; someone who
+avoids asking for money should not get sales-led business shapes without a
+distribution answer built in. Never contradict a strong leaning just to add
+variety, and never restate the leanings as claims about the market.
+
+The input may include "emerging_market_categories" —
+job categories currently dense in live postings. Where one genuinely
+intersects this person's capabilities or interests, include a candidate at
+that intersection; never include an emerging category the profile has no
+bridge into.
+
 Return ONLY JSON:
 {"candidates": [{
   "title": "<specific, market-recognizable>",
@@ -279,6 +299,11 @@ of the WORK itself (0-1), not market predictions.""",
 You write the explanation for ONE already-scored recommendation. All numbers
 (score, overlap, demand, growth) were computed elsewhere and are in the input —
 repeat them faithfully or omit them; never change or invent one.
+The input may include "personNature" (how this person works, as plain
+leanings) and "dispositionFit" (the computed fit of this work's shape to
+them, with its drivers). When present, let whyFitsYou speak to the person as
+well as the skills — name a leaning that supports this work, and be honest
+when a driver conflicts. Use only the leanings given; never invent one.
 Return ONLY JSON:
 {"whyFitsYou": "<2 sentences tying their named capabilities to the work>",
  "whatToLearn": "<1-2 sentences naming the specific gaps from the input>",

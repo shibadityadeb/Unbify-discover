@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..models import DiscoverSession, DiscoveryCache
 from . import candidates as cand_svc
+from . import disposition as disposition_svc
 from . import evidence as evidence_svc
 from . import explain as explain_svc
 from . import impact as impact_svc
@@ -46,7 +47,15 @@ def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
             return hit
 
     profile = prof_payload["profile"]
-    gen = cand_svc.generate(db, session, prof_payload)
+    # emerging categories are discovered from stored postings BEFORE candidate
+    # generation, so recommendations can sit at the intersection of this
+    # profile and what the market is already naming — not only mirror the
+    # profile back at itself
+    emerging = market.emerging_clusters(db)
+    # the journey's human-state analysis: how this person actually works,
+    # read once and applied to generation, ranking, and explanation
+    nature = disposition_svc.read(session)
+    gen = cand_svc.generate(db, session, prof_payload, emerging, nature)
     geography = (profile.get("location") or "").strip() or "*"
     qs = query_svc.generate(profile, gen["candidates"], geography)
 
@@ -77,7 +86,9 @@ def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
             float(str(e["value"]).strip("+%")) for e in official["entries"]
             if e.get("metric") == "employment growth projection"
             and str(e.get("value", "")).strip("+%").replace(".", "", 1).isdigit()]
-        comps = ranker.components(match, impact_read, demand, live)
+        emg = market.cluster_alignment(c["title"], c.get("searchTerms"), emerging)
+        disp = disposition_svc.fit(c, nature)
+        comps = ranker.components(match, impact_read, demand, live, emg, disp)
         scored = ranker.score(comps)
         evidence_entries = official["entries"] + live["entries"]
         rec = {
@@ -90,6 +101,13 @@ def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
             "impact": impact_read,
             "demand": {k: v for k, v in demand.items() if k != "officialGrowthPcts"},
             "salary": live.get("salary"),
+            "dispositionFit": ({"value": disp["value"], "drivers": disp["drivers"]}
+                               if disp["known"] else None),
+            "emergingField": ({"cluster": emg["cluster"],
+                               "alignment": emg["alignment"],
+                               "postings": emg["postings"],
+                               "companies": emg["companies"]}
+                              if emg["cluster"] and emg["alignment"] > 0 else None),
             "evidence": evidence_entries,
             "evidenceState": evidence_svc.confidence_state(official, live),
         }
@@ -99,9 +117,8 @@ def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
     # model-written explanations only for the top of the list — the fallback
     # composition covers the tail, and a page must not wait on a dozen calls
     for i, rec in enumerate(recs):
-        rec["explanation"] = (explain_svc.explain(db, rec) if i < 5
+        rec["explanation"] = (explain_svc.explain(db, rec, nature) if i < 5
                               else explain_svc._fallback(rec))
-    emerging = market.emerging_clusters(db) if live_ok else []
     payload = {
         "profile": {
             "capabilities": profile.get("capabilities", []),
@@ -114,6 +131,8 @@ def run(db: Session, session: DiscoverSession, force: bool = False) -> dict:
                 "automates": profile.get("ai_automates", []),
                 "humanEssential": profile.get("human_essential", []),
             },
+            "natureRead": [{"phrase": d["phrase"], "family": d["family"]}
+                           for d in nature[:8]],
             "basis": prof_payload["basis"],
         },
         "recommendations": recs,

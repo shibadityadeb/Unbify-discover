@@ -7,6 +7,8 @@ Neither path is allowed to carry market numbers: any demand/growth/salary
 figure in a candidate is stripped here, before the evidence layer runs."""
 from __future__ import annotations
 
+import re
+
 from sqlalchemy.orm import Session
 
 from ..llm import gateway
@@ -48,7 +50,49 @@ def _dedupe(cands: list[dict]) -> list[dict]:
     return out
 
 
-def _fallback_candidates(db: Session, session: DiscoverSession, profile: dict) -> list[dict]:
+def _profile_tokens(profile: dict, caps: list[str]) -> set[str]:
+    """Lowercase word tokens from everything the person can do or leans
+    toward — capabilities plus stated interests and AI exposure, so direction
+    signals ("reads about AI") count alongside skills."""
+    tokens: set[str] = set()
+    texts = list(caps)
+    for key in ("interests", "ai_experience", "career_goals", "tasks_performed",
+                "technical_skills", "domain_knowledge"):
+        texts.extend(str(x) for x in (profile.get(key) or []))
+    for t in texts:
+        tokens |= set(re.findall(r"[a-z]{2,}", str(t).lower()))
+    return tokens
+
+
+def _emerging_candidates(profile: dict, caps: list[str],
+                         emerging: list[dict]) -> list[dict]:
+    """Candidates at the intersection of this profile and categories the live
+    market is already naming. A cluster only becomes a candidate when the
+    person's own profile reaches into it — the category comes from observed
+    postings, never from a stored list."""
+    out = []
+    tokens = _profile_tokens(profile, caps)
+    if not tokens:
+        return out
+    for c in emerging[:8]:
+        ctoks = set(str(c.get("cluster") or "").split())
+        shared = sorted(ctoks & tokens)
+        title = c.get("canonicalTitle")
+        if not shared or not title:
+            continue
+        out.append(_clean({
+            "title": str(title).title(), "type": "career",
+            "required_capabilities": caps[:4] + shared[:3],
+            "why_from_profile": ("An emerging category employers are already naming, "
+                                 f"and their {', '.join(shared[:2])} side reaches directly into it."),
+            "ai_leverage": 0.7, "automation_risk": 0.35, "human_advantage": 0.6,
+            "search_terms": [str(title).lower()],
+        }))
+    return [c for c in out if c][:3]
+
+
+def _fallback_candidates(db: Session, session: DiscoverSession, profile: dict,
+                         emerging: list[dict] | None = None) -> list[dict]:
     """Model unavailable: compose candidates FROM the profile's own contents.
     Templates are parameterized by what this person can do — never a lookup
     from occupation to a stored recommendation list. The ontology contributes
@@ -96,6 +140,7 @@ def _fallback_candidates(db: Session, session: DiscoverSession, profile: dict) -
             top[:3] + ["technical consulting", "teaching"],
             "Domain insiders are who operators trust to tell them what AI is actually for.",
             0.85, 0.2, 0.85, [f"{domain} AI consultant", "AI adoption consulting"])
+    out.extend(_emerging_candidates(profile, top, emerging or []))
     # documented adjacency edges from the reference taxonomy (never a
     # recommendation table — an edge only proposes, evidence still decides)
     try:
@@ -116,15 +161,32 @@ def _fallback_candidates(db: Session, session: DiscoverSession, profile: dict) -
     return _dedupe([c for c in out if c])
 
 
-def generate(db: Session, session: DiscoverSession, profile_payload: dict) -> dict:
+def generate(db: Session, session: DiscoverSession, profile_payload: dict,
+             emerging: list[dict] | None = None,
+             nature: list[dict] | None = None) -> dict:
+    from . import disposition as disposition_svc
     profile = profile_payload["profile"]
     out = gateway.generate(db, "opportunity_generation_v1", {
         "profile": profile,
+        # observed live-market categories, offered as context — the model may
+        # propose intersections with them but a candidate still carries no
+        # market numbers of its own
+        "emerging_market_categories": [
+            {"title": c.get("canonicalTitle") or c.get("cluster")}
+            for c in (emerging or [])[:8]],
+        # the journey's read of how this person works — plain leanings, so the
+        # shape of what gets proposed fits the person, not just their skills
+        "person_nature": disposition_svc.nature_summary(nature or []),
         "note": "generate candidates only; a separate layer validates against market data",
     })
     if out and isinstance(out.get("candidates"), list):
         cands = _dedupe([c for c in (_clean(x) for x in out["candidates"]) if c])
         if cands:
+            # the profile ∩ emerging-market intersection must survive even when
+            # the model under-proposes it — composed, deduped, never forced
+            caps = profile_svc.capability_names(profile)
+            cands = _dedupe(cands + _emerging_candidates(profile, caps[:6],
+                                                         emerging or []))
             return {"candidates": cands[:14], "basis": "llm"}
-    return {"candidates": _fallback_candidates(db, session, profile)[:14],
+    return {"candidates": _fallback_candidates(db, session, profile, emerging)[:14],
             "basis": "deterministic_fallback"}
