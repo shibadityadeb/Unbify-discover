@@ -24,8 +24,8 @@ def test_improve_absent_for_everyone_else():
         assert "improve" not in ids, f"improve wrongly offered for {raw}"
 
 
-def test_launch_scope_only_explore_and_edge_are_live():
-    """Launch state: the Opportunity Map and the Edge are the live tiles;
+def test_launch_scope_live_tiles():
+    """Launch state: the Opportunity Map, the Edge and the radar are live;
     every other action ships visible but explicitly Coming soon, sorted
     after them — an honest label instead of a tile that errors when tapped."""
     from app.workspace import LIVE_TILES, rank_actions
@@ -39,12 +39,12 @@ def test_launch_scope_only_explore_and_edge_are_live():
 
     s = _session("employed_good")
     ranked = rank_actions(_DB(), s, available_actions(s))
-    assert LIVE_TILES == {"explore", "edge"}
+    assert LIVE_TILES == {"explore", "edge", "opportunities"}
     live = [a for a in ranked if not a["comingSoon"]]
-    assert {a["id"] for a in live} == {"explore", "edge"}
-    assert not ranked[0]["comingSoon"] and not ranked[1]["comingSoon"], \
+    assert {a["id"] for a in live} == {"explore", "edge", "opportunities"}
+    assert all(not a["comingSoon"] for a in ranked[:3]), \
         "the live tiles lead the list"
-    for a in ranked[2:]:
+    for a in ranked[3:]:
         assert a["comingSoon"] is True
 
 
