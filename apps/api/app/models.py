@@ -317,6 +317,9 @@ class ModelRegistryEntry(Base):
     dataset_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
     metrics: Mapped[dict] = mapped_column(JSON, default=dict)
     state: Mapped[str] = mapped_column(String(20), default="candidate")  # candidate|evaluated|shadow|canary|production|retired
+    # the artifact itself, stored IN the registry row: a single-deployable app
+    # has no persistent filesystem between deploys, and Postgres is the bridge
+    artifact: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 

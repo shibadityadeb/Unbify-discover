@@ -7,6 +7,11 @@ thought about any of this before. They get slotted into generated sentences
 a person would actually say out loud — not an image, not a metaphor.
 """
 
+# the construct taxonomy is versioned: every stored construct state stamps the
+# ontology it was written under, so a future taxonomy change never silently
+# reinterprets old evidence
+ONTOLOGY_VERSION = "dims_v1"
+
 DIMENSIONS: dict[str, dict] = {
     # energy
     "autonomy": {"family": "energy", "pos": "setting your own hours and rules", "neg": "being told what the plan is"},

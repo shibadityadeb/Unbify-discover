@@ -23,6 +23,22 @@ from .dimensions import CHAPTER_FOCUS
 
 POLICY_VERSION = "rule_v1_eps"
 
+# the baseline's value function is CONFIGURATION, not scattered constants:
+# one versioned dict, logged with every decision via the policy version, so a
+# scoring change is an explicit, reproducible event
+VALUE_WEIGHTS_VERSION = "policy_value_v1"
+VALUE_WEIGHTS = {
+    "info_gain": 1.2,
+    "chapter_relevance": 0.6,
+    "novelty": 1.0,
+    "falsification_bonus": 1.0,
+    "cognitive_cost": 0.4,
+    "load_penalty_recent_heavy": 0.8,
+    "load_penalty_fatigued": 1.2,
+    "repetition_penalty": 0.5,
+    "overclaim_penalty": 2.5,
+}
+
 # safe approved action catalog — the policy can never invent actions
 ACTION_CATALOG = [
     "ask_clarification",
@@ -100,13 +116,15 @@ class RuleBasedExperiencePolicy(ExperiencePolicy):
         return chosen, round(propensity, 4), values
 
     def _candidate_value(self, action: str, ctx: dict) -> float:
+        w = VALUE_WEIGHTS
         info_gain = ctx.get("info_gain", {}).get(action, 0.3)
         novelty = 0.0 if action in ctx.get("recent_actions", [])[-2:] else 0.25
-        repetition_penalty = 0.5 if ctx.get("recent_actions", [])[-1:] == [action] else 0.0
+        repetition_penalty = (w["repetition_penalty"]
+                              if ctx.get("recent_actions", [])[-1:] == [action] else 0.0)
         cognitive = COGNITIVE_COST.get(action, 0.3)
-        load_penalty = cognitive * 0.8 if ctx.get("recent_heavy") else 0.0
+        load_penalty = cognitive * w["load_penalty_recent_heavy"] if ctx.get("recent_heavy") else 0.0
         if ctx.get("fatigued"):
-            load_penalty += cognitive * 1.2  # quietly become easier — never announce it
+            load_penalty += cognitive * w["load_penalty_fatigued"]  # quietly become easier — never announce it
         chapter_relevance = ctx.get("chapter_relevance", {}).get(action, 0.5)
         reveal_bonus = 0.0
         if action == "show_reveal":
@@ -126,15 +144,17 @@ class RuleBasedExperiencePolicy(ExperiencePolicy):
         # outruns its evidence is penalized in proportion to the gap
         overclaim_penalty = 0.0
         if action in ("show_reveal", "explore_contradiction"):
-            overclaim_penalty = ctx.get("reveal_overclaim_risk", 0.0) * 2.5
+            overclaim_penalty = ctx.get("reveal_overclaim_risk", 0.0) * w["overclaim_penalty"]
         # anti-confirmation-bias (PART 54): interactions able to falsify a
         # moderately strong hypothesis gain value
         falsification_bonus = 0.0
         if action in ACTION_TO_TYPE and ctx.get("falsifiable_targets"):
-            falsification_bonus = 0.35
-        return (info_gain * 1.2 + chapter_relevance * 0.6 + novelty + reveal_bonus
+            falsification_bonus = 0.35 * w["falsification_bonus"]
+        return (info_gain * w["info_gain"] + chapter_relevance * w["chapter_relevance"]
+                + novelty * w["novelty"] + reveal_bonus
                 + falsification_bonus
-                - cognitive * 0.4 - repetition_penalty - load_penalty - overclaim_penalty)
+                - cognitive * w["cognitive_cost"] - repetition_penalty
+                - load_penalty - overclaim_penalty)
 
 
 def build_context(session: DiscoverSession) -> dict:
