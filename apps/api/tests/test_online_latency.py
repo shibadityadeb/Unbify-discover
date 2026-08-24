@@ -39,6 +39,11 @@ def test_online_intelligence_stage_latencies(db, capsys):
                                {"dim": "teaching", "delta": 0.5, "weight": 0.5}], src)
     timings["evidence_update_x3_ms"] = (time.perf_counter() - t0) * 1000
 
+    from app import semantics
+    t0 = time.perf_counter()
+    semantics.score_text(db, "I want to set my own hours and decide the approach")
+    timings["semantic_scoring_ms"] = (time.perf_counter() - t0) * 1000
+
     t0 = time.perf_counter()
     ctx = build_context(s)
     timings["context_build_ms"] = (time.perf_counter() - t0) * 1000
@@ -62,6 +67,7 @@ def test_online_intelligence_stage_latencies(db, capsys):
     # generous ceilings — these catch regressions of an order of magnitude,
     # not CI jitter. The mathematical layer must stay far below one LLM call.
     assert timings["evidence_update_x3_ms"] < 300
+    assert timings["semantic_scoring_ms"] < 200
     assert timings["context_build_ms"] < 150
     assert timings["policy_choose_ms"] < 50
     assert timings["opportunity_ranking_compute_ms"] < 5000
