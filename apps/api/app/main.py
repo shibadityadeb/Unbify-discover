@@ -72,10 +72,18 @@ if not settings.is_production:
     # be missing the auth columns and every login would 500. Adding a column is
     # the one migration sqlite and postgres both do in place.
     from sqlalchemy import inspect as sa_inspect
+    # dev-only column shim: create_all adds missing TABLES but never missing
+    # COLUMNS on existing ones. Every column added by a migration to a
+    # pre-existing table needs an entry here, or a dev database silently
+    # drifts behind the models (bit us in the first production deploy —
+    # model_registry.artifact and policy_decisions.feature_version were
+    # missing from the shared DB).
     _shims = {
         "users": {"name": "VARCHAR(120)", "password_hash": "VARCHAR(256)",
                   "google_sub": "VARCHAR(64)", "last_login_at": "TIMESTAMP"},
         "market_postings": {"description": "TEXT"},
+        "model_registry": {"artifact": "JSON"},           # 0015
+        "policy_decisions": {"feature_version": "VARCHAR(40)"},  # 0016
     }
     _inspector = sa_inspect(engine)
     with engine.begin() as conn:
