@@ -57,6 +57,9 @@ def explain(db: Session, rec: dict, nature: list[dict] | None = None) -> dict:
         "evidence": rec.get("evidence"),
         "personNature": [d.get("phrase") for d in (nature or [])[:8]],
         "dispositionFit": rec.get("dispositionFit"),
+        # the V3 why-you/why-this/why-now substrate: named fit components,
+        # never one opaque score
+        "fitVector": rec.get("fitVector"),
     })
     fb = _fallback(rec)
     if out and out.get("whyFitsYou"):

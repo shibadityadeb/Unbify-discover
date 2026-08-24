@@ -5,16 +5,19 @@ audited. The LLM explains scores — it never sets them."""
 from __future__ import annotations
 
 WEIGHTS = {
-    "skillOverlap": 0.18,
-    "marketDemand": 0.16,
-    "yoyGrowth": 0.10,
-    "aiLeverage": 0.12,
-    "humanAdvantage": 0.08,
-    "transitionFeasibility": 0.08,
-    "emergingAlignment": 0.08,
-    "dispositionFit": 0.08,
-    "semanticFit": 0.07,
-    "economic": 0.05,
+    "skillOverlap": 0.15,
+    "marketDemand": 0.13,
+    "yoyGrowth": 0.08,
+    "aiLeverage": 0.10,
+    "humanAdvantage": 0.07,
+    "transitionFeasibility": 0.06,
+    "emergingAlignment": 0.07,
+    "dispositionFit": 0.07,
+    "semanticFit": 0.06,
+    "intentFit": 0.07,
+    "readinessFit": 0.05,
+    "leverageFit": 0.05,
+    "economic": 0.04,
 }
 
 _DIFFICULTY = {"low": 1.0, "medium": 0.65, "high": 0.35, "very high": 0.15}
@@ -23,7 +26,10 @@ _DIFFICULTY = {"low": 1.0, "medium": 0.65, "high": 0.35, "very high": 0.15}
 def components(match: dict, impact_read: dict, demand: dict, live: dict,
                emerging: dict | None = None,
                disposition: dict | None = None,
-               semantic_fit: float | None = None) -> dict:
+               semantic_fit: float | None = None,
+               intent: dict | None = None,
+               readiness: dict | None = None,
+               leverage: dict | None = None) -> dict:
     """Each component normalized to 0..1 from actual computed inputs. A
     component without evidence contributes 0 and says so — it never borrows a
     made-up middle value."""
@@ -71,6 +77,12 @@ def components(match: dict, impact_read: dict, demand: dict, live: dict,
         "dispositionKnown": bool(disposition.get("known")),
         "semanticFit": round(float(semantic_fit), 3) if semantic_fit is not None else 0.0,
         "semanticKnown": semantic_fit is not None,
+        "intentFit": round(float((intent or {}).get("value") or 0), 3),
+        "intentKnown": bool((intent or {}).get("known")),
+        "readinessFit": round(float((readiness or {}).get("value") or 0), 3),
+        "readinessKnown": bool((readiness or {}).get("known")),
+        "leverageFit": round(float((leverage or {}).get("value") or 0), 3),
+        "leverageKnown": bool((leverage or {}).get("known")),
         "economic": round(economic, 3),
         "economicKnown": bool(salary.get("median")),
     }
@@ -85,6 +97,9 @@ _KNOWN_FLAG = {
     "emergingAlignment": "emergingKnown",
     "dispositionFit": "dispositionKnown",
     "semanticFit": "semanticKnown",
+    "intentFit": "intentKnown",
+    "readinessFit": "readinessKnown",
+    "leverageFit": "leverageKnown",
 }
 
 
@@ -113,4 +128,7 @@ def score(comps: dict, weights: dict | None = None) -> dict:
                 None if comps.get("emergingKnown") else "emerging component: no live cluster observations",
                 None if comps.get("dispositionKnown") else "disposition component: journey established too little to use",
                 None if comps.get("semanticKnown") else "semantic component: embeddings unavailable — lexical evidence only",
+                None if comps.get("intentKnown") else "intent component: no stated or evidenced intent yet",
+                None if comps.get("readinessKnown") else "readiness component: economics not yet measured",
+                None if comps.get("leverageKnown") else "leverage component: no established assets yet",
             ) if n]}
