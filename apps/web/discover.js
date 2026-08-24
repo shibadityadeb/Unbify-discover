@@ -941,6 +941,15 @@
       const row = document.createElement("button");
       row.className = "ws-action";
       row.style.animationDelay = (i * 70) + "ms";
+      if (a.comingSoon) {
+        row.className = "ws-action ws-action-soon";
+        row.disabled = true;
+        row.setAttribute("aria-disabled", "true");
+        row.innerHTML = `<span class="lbl">${esc(a.label)}</span><span class="hint">${esc(a.hint)}</span>
+          <span class="ws-soon-chip">Coming soon</span>`;
+        list.appendChild(row);
+        return;
+      }
       row.innerHTML = `<span class="lbl">${esc(a.label)}</span><span class="hint">${esc(a.hint)}</span>
         <svg viewBox="0 0 34 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M0 6 H31 M26 1.5 L31.5 6 L26 10.5"/></svg>`;
       row.addEventListener("click", async () => {
