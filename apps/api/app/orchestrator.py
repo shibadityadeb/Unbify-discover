@@ -23,7 +23,16 @@ from .ranking import rank_and_persist
 from .rewards import CALIBRATION_REWARD, record as record_reward
 from .signals import apply_evidence, top_dims, total_evidence
 
-_policy = RuleBasedExperiencePolicy()
+def _decide(db, session):
+    """One decision through the registry-backed loader: the promoted policy
+    when one is in production, the deterministic baseline otherwise, and the
+    shadow candidate scored on the identical context for offline comparison."""
+    from . import policy_loader
+    pol = policy_loader.active(db)
+    decision = decide(db, session, pol)
+    policy_loader.record_shadow(db, session.id, decision.context,
+                                decision.eligible_actions, decision.chosen_action)
+    return decision
 
 
 def _fragments(session) -> list[dict]:
@@ -75,7 +84,7 @@ def next_step(db: Session, session: DiscoverSession) -> dict:
         if inst and inst.status == "pending":
             return _envelope(session, inst.public_content)
 
-    decision = decide(db, session, _policy)
+    decision = _decide(db, session)
     action = decision.chosen_action
 
     if action == "transition_chapter":
@@ -103,7 +112,7 @@ def next_step(db: Session, session: DiscoverSession) -> dict:
                  {"definition": definition["id"], "type": "clarification", "reason": "RESOLVE_AMBIGUITY"})
             return _envelope(session, inst.public_content)
         # ambiguity resolved itself or lost value — fall through to a normal probe
-        decision = decide(db, session, _policy)
+        decision = _decide(db, session)
         action = decision.chosen_action
 
     if action in ("show_reveal", "explore_contradiction"):
@@ -440,7 +449,7 @@ def _apply_typed_response(db, session, inst, response, counters):
             for d in dims:
                 knowledge.record_correction(db, session, d["dim"], "not_really",
                                             {"insight": insight.get("summary", "")},
-                                            policy_version=_policy.version)
+                                            policy_version=RuleBasedExperiencePolicy.version)
         insights = list(session.revealed_insights or [])
         insights.append({"summary": insight.get("summary"), "answer": answer})
         session.revealed_insights = insights[-8:]

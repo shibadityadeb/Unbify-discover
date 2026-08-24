@@ -41,14 +41,29 @@ def test_correction_outweighs_inference():
 
 
 def test_contradiction_preserved_not_averaged_away():
+    """Strong evidence on both sides — from DIVERSE sources, the way real
+    journeys produce it — is preserved as a contradiction, never averaged."""
+    s = make_session()
+    db = FakeDB()
+    for src in ("visual_choice", "scenario_choice", "forced_rank", "binary_tension"):
+        apply_evidence(db, s, [{"dim": "autonomy", "delta": 0.6, "weight": 0.6}], src)
+    for src in ("micro_reflection", "object_sort", "spectrum", "calibration"):
+        apply_evidence(db, s, [{"dim": "autonomy", "delta": -0.6, "weight": 0.6}], src)
+    assert any(c["dim"] == "autonomy" for c in s.contradictions)
+    assert s.dimensions["autonomy"]["variance"] > 0.3
+
+
+def test_one_source_echoing_both_ways_is_not_a_contradiction():
+    """sig_v2: the same probe flip-flopping is discounted noise, not two
+    bodies of strong evidence — it must NOT be promoted to a contradiction."""
     s = make_session()
     db = FakeDB()
     for _ in range(4):
         apply_evidence(db, s, [{"dim": "autonomy", "delta": 0.6, "weight": 0.6}], "test")
     for _ in range(4):
         apply_evidence(db, s, [{"dim": "autonomy", "delta": -0.6, "weight": 0.6}], "test")
-    assert any(c["dim"] == "autonomy" for c in s.contradictions)
-    assert s.dimensions["autonomy"]["variance"] > 0.3
+    assert not any(c["dim"] == "autonomy" for c in s.contradictions)
+    assert s.dimensions["autonomy"]["variance"] > 0.3   # the tension still shows
 
 
 def test_invalid_dim_ignored():
