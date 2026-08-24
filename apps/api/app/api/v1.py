@@ -684,6 +684,28 @@ def _internal_guard(request: Request) -> None:
         raise HTTPException(403, "internal endpoint")
 
 
+@router.get("/internal/profile/{session_id}/delta")
+def profile_delta(session_id: str, request: Request, db: Session = Depends(get_db)):
+    """Longitudinal read (V3): what changed since the last checkpoint —
+    moved dimensions with their evidence sources, new contradictions,
+    intent changes. Internal: structured state for engineering, never a
+    user surface."""
+    _internal_guard(request)
+    session = _get_session(db, session_id)
+    from ..intelligence import opportunity_profile
+    return opportunity_profile.profile_delta(db, session)
+
+
+@router.get("/internal/profile/{session_id}/outcomes")
+def outcome_chain(session_id: str, request: Request, db: Session = Depends(get_db)):
+    """The recommendation→outcome chain (V3 §22): every recorded downstream
+    event, leveled by the versioned outcome ontology."""
+    _internal_guard(request)
+    session = _get_session(db, session_id)
+    from ..intelligence import outcomes
+    return outcomes.chain(db, session)
+
+
 @router.get("/internal/intelligence/status")
 def intelligence_status(request: Request, db: Session = Depends(get_db)):
     """Deployment diagnostic: proves whether online intelligence is live —

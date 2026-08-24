@@ -13,6 +13,7 @@ from ..models import DiscoverSession, DiscoveryCache
 from . import candidates as cand_svc
 from . import disposition as disposition_svc
 from . import evidence as evidence_svc
+from . import opportunity_profile as oprof
 from . import explain as explain_svc
 from . import impact as impact_svc
 from . import market
@@ -156,6 +157,11 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
     from .. import semantics
     person_surface, fit_vectors = _semantic_fit_context(db, profile, nature,
                                                         gen["candidates"])
+    # V3: the three decision reads — what they're trying to do, whether they
+    # can act now, what they already hold — computed once per recompute
+    intent = oprof.intent_read(db, session, profile)
+    readiness = oprof.readiness_read(session)
+    leverage = oprof.leverage_read(session)
     recs = []
     for c in gen["candidates"]:
         match = matcher.overlap(user_caps, c["requiredCapabilities"], vectors)
@@ -175,8 +181,11 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
         disp = disposition_svc.fit(c, nature)
         sem_fit = semantics.semantic_fit(fit_vectors, person_surface,
                                          semantics.opportunity_texts(c))
+        i_fit = oprof.intent_fit(c, intent)
+        r_fit = oprof.readiness_fit(c, readiness)
+        l_fit = oprof.leverage_fit(c, leverage)
         comps = ranker.components(match, impact_read, demand, live, emg, disp,
-                                  sem_fit)
+                                  sem_fit, i_fit, r_fit, l_fit)
         scored = ranker.score(comps)
         evidence_entries = official["entries"] + live["entries"]
         rec = {
@@ -194,6 +203,19 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
             "salary": live.get("salary"),
             "dispositionFit": ({"value": disp["value"], "drivers": disp["drivers"]}
                                if disp["known"] else None),
+            # the §38 fit VECTOR — never one opaque number: "excellent
+            # long-term, not realistic right now" must stay expressible
+            "fitVector": {
+                "capability": comps["skillOverlap"],
+                "preference": comps["dispositionFit"] if comps["dispositionKnown"] else None,
+                "intent": i_fit["value"] if i_fit["known"] else None,
+                "readiness": r_fit["value"] if r_fit["known"] else None,
+                "leverage": ({"value": l_fit["value"], "drivers": l_fit["drivers"]}
+                             if l_fit["known"] else None),
+                "semantic": comps["semanticFit"] if comps["semanticKnown"] else None,
+                "market": comps["marketDemand"] if comps["marketDemandKnown"] else None,
+                "timing": comps["emergingAlignment"] if comps["emergingKnown"] else None,
+            },
             "emergingField": ({"cluster": emg["cluster"],
                                "alignment": emg["alignment"],
                                "postings": emg["postings"],
@@ -224,6 +246,10 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
             },
             "natureRead": [{"phrase": d["phrase"], "family": d["family"]}
                            for d in nature[:8]],
+            # V3 decision reads, shipped with their confidence and provenance
+            "intent": intent,
+            "readiness": readiness,
+            "leverage": leverage,
             "basis": prof_payload["basis"],
         },
         "recommendations": recs,
