@@ -253,5 +253,11 @@ def test_actions_are_ranked_with_a_most_useful(client):
     assert actions and ws["mostUseful"] == actions[0]["id"]
     assert actions[0].get("mostUsefulNow") is True
     assert "not the only right move" in actions[0]["note"]
-    scores = [a["score"] for a in actions]
-    assert scores == sorted(scores, reverse=True), "actions must be ranked"
+    # ranking is per partition: live tiles first (by usefulness), then the
+    # coming-soon set (by usefulness) — a live tile with a modest score still
+    # outranks a coming-soon tile that would score higher if it existed yet
+    for group in (True, False):
+        scores = [a["score"] for a in actions if a.get("comingSoon") is group]
+        assert scores == sorted(scores, reverse=True), "actions must be ranked"
+    live_count = sum(1 for a in actions if not a.get("comingSoon"))
+    assert all(not a.get("comingSoon") for a in actions[:live_count])

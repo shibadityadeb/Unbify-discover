@@ -219,6 +219,12 @@ def top_insights(db: Session, session: DiscoverSession, intent: str | None = Non
 
     if intent == "business":
         ordered = build_first + field_first
+    elif intent == "grow_current":
+        # growing the current world: the shapes this work can take first,
+        # then demand and economics FOR THIS FIELD — never exit routes
+        ordered = [_pathways(occ), _demand(db, occ), _business_scope(occ),
+                   _ai_position(occ), _market_country(session), _salary(),
+                   _licensing(occ)]
     elif intent == "job":
         ordered = field_first + [_business_scope(occ), _ai_position(occ), _pathways(occ)]
     else:
@@ -246,8 +252,9 @@ DIRECTION_QUESTION = {
     "id": "direction",
     "question": "Before the numbers — what are you actually weighing up?",
     "options": [
+        {"id": "grow_current", "label": "Growing what I already do or run"},
         {"id": "job", "label": "Staying employed, but better paid"},
-        {"id": "business", "label": "Building something of my own"},
+        {"id": "business", "label": "Building something new of my own"},
         {"id": "unsure", "label": "Genuinely don't know yet"},
     ],
 }
@@ -265,4 +272,4 @@ def save_direction(db: Session, session: DiscoverSession, option_id: str) -> boo
 
 def current_intent(session: DiscoverSession) -> str | None:
     intent = (session.practical_context or {}).get("_direction_intent")
-    return intent if intent in ("job", "business") else None
+    return intent if intent in ("job", "business", "grow_current") else None

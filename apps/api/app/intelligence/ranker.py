@@ -5,19 +5,22 @@ audited. The LLM explains scores — it never sets them."""
 from __future__ import annotations
 
 WEIGHTS = {
-    "skillOverlap": 0.15,
-    "marketDemand": 0.13,
-    "yoyGrowth": 0.08,
-    "aiLeverage": 0.10,
+    "skillOverlap": 0.14,
+    "marketDemand": 0.11,
+    "yoyGrowth": 0.07,
+    "aiLeverage": 0.07,
     "humanAdvantage": 0.07,
     "transitionFeasibility": 0.06,
-    "emergingAlignment": 0.07,
+    "emergingAlignment": 0.06,
     "dispositionFit": 0.07,
     "semanticFit": 0.06,
     "intentFit": 0.07,
     "readinessFit": 0.05,
     "leverageFit": 0.05,
     "economic": 0.04,
+    # V4: does this opportunity make sense in the world the person already
+    # operates in, given how much of that world they want to keep?
+    "currentWorldFit": 0.08,
 }
 
 _DIFFICULTY = {"low": 1.0, "medium": 0.65, "high": 0.35, "very high": 0.15}
@@ -29,7 +32,8 @@ def components(match: dict, impact_read: dict, demand: dict, live: dict,
                semantic_fit: float | None = None,
                intent: dict | None = None,
                readiness: dict | None = None,
-               leverage: dict | None = None) -> dict:
+               leverage: dict | None = None,
+               current_world: dict | None = None) -> dict:
     """Each component normalized to 0..1 from actual computed inputs. A
     component without evidence contributes 0 and says so — it never borrows a
     made-up middle value."""
@@ -85,6 +89,9 @@ def components(match: dict, impact_read: dict, demand: dict, live: dict,
         "leverageKnown": bool((leverage or {}).get("known")),
         "economic": round(economic, 3),
         "economicKnown": bool(salary.get("median")),
+        "currentWorldFit": round(float((current_world or {}).get("value") or 0), 3),
+        "currentWorldKnown": bool((current_world or {}).get("known")),
+        "domainRelationship": (current_world or {}).get("relationship"),
     }
 
 
@@ -100,6 +107,7 @@ _KNOWN_FLAG = {
     "intentFit": "intentKnown",
     "readinessFit": "readinessKnown",
     "leverageFit": "leverageKnown",
+    "currentWorldFit": "currentWorldKnown",
 }
 
 
@@ -131,4 +139,5 @@ def score(comps: dict, weights: dict | None = None) -> dict:
                 None if comps.get("intentKnown") else "intent component: no stated or evidenced intent yet",
                 None if comps.get("readinessKnown") else "readiness component: economics not yet measured",
                 None if comps.get("leverageKnown") else "leverage component: no established assets yet",
+                None if comps.get("currentWorldKnown") else "current-world component: profession or continuity not yet established",
             ) if n]}

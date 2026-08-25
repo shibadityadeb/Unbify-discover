@@ -49,8 +49,13 @@ def assess(db: Session, session: DiscoverSession) -> dict:
 
     return {
         "status": pc.get("current_status"),
-        "runsSomething": bool(pc.get("current_status") in ("founder", "freelance")
-                              or pc.get("freelance_experience")),
+        "runsSomething": bool(pc.get("current_status") in ("founder", "freelance",
+                                                           "practice_owner")
+                              or pc.get("freelance_experience")
+                              or pc.get("runs_own_practice")),
+        "ownsPractice": bool(pc.get("runs_own_practice")),
+        "practiceKind": pc.get("practice_kind"),
+        "careerContinuity": pc.get("career_continuity"),
         "hasLedPeople": bool(pc.get("people_management_evidence")),
         "hasBeenPaidForOwnWork": bool(pc.get("commercial_evidence")),
         "worksWithSoftware": bool(pc.get("works_with_software")),
@@ -82,8 +87,9 @@ def _fallback(a: dict) -> dict | None:
     if a["status"] in ("employed", "employed_stuck") and "ambition" not in answered:
         return {"key": "ambition",
                 "question": "Where would you rather the next two years go?",
-                "why": "Earning more where you are and leaving to build need opposite moves.",
+                "why": "Growing what you do, earning more, and leaving to build need different moves.",
                 "options": [{"id": "earn_more_employed", "label": "Paid a lot more, still employed"},
+                            {"id": "grow_current", "label": "Deeper into what I already do"},
                             {"id": "become_founder", "label": "Running my own thing"},
                             {"id": "not_sure", "label": "Genuinely not sure"}]}
 

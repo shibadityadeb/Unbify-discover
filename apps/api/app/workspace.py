@@ -139,7 +139,8 @@ def _facts_fingerprint(session: DiscoverSession) -> str:
     return hashlib.sha256(_json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def _latest_lives(db: Session, session: DiscoverSession, refresh: bool = False) -> list[dict]:
+def _latest_lives(db: Session, session: DiscoverSession, refresh: bool = False,
+                  gen: dict | None = None) -> list[dict]:
     # opportunities change when evidence changes: a map cached before new
     # professional facts arrived must not be silently re-served (new snapshot
     # instead — old snapshots stay persisted, never mutated)
@@ -151,7 +152,7 @@ def _latest_lives(db: Session, session: DiscoverSession, refresh: bool = False) 
         rec_set = None
         if _settings.world_intelligence_enabled:
             from .world.matching import recommend as world_recommend
-            rec_set = world_recommend(db, session)
+            rec_set = world_recommend(db, session, gen=gen)
         if rec_set is None:
             candidates = retrieve_candidates(db, session)
             rec_set = rank_and_persist(db, session, candidates)
@@ -249,7 +250,8 @@ def available_actions(session: DiscoverSession) -> list[dict]:
 LIVE_ACTIONS = {
     "whats_changing": ("whats_changing", "What's changing in your field"),
     "active_now": ("active_now", "What the market is rewarding right now"),
-    "transfer": ("transfer", "Where your experience transfers"),
+    # "transfer" left this set: it now serves the ranked long list directly
+    # (fast, batched, no blocking refresh) — see action_content
     "independent_paths": ("independent_work", "Independent paths worth examining"),
 }
 
@@ -314,7 +316,48 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
         from .intelligence import profile_growth
         out = profile_growth.analyze(db, session)
         return {"kind": "profile_growth", "headline": "Your AI trajectory", **out}
-    lives = _latest_lives(db, session, refresh=(action_id == "explore"))
+    if action_id == "transfer":
+        # the ranked long list IS this tile's promise: up to ten fields,
+        # ranked by capability overlap, each with its AI posture and an
+        # honest demand cell. One batched generation sweep, no LLM, no
+        # blocking refresh — fast enough to open like the Edge.
+        from . import explore as _explore
+        wide = _explore.possibilities(db, session)
+        if wide.get("status") != "ok":
+            return _not_yet("transfer", [])
+        return {"kind": "map", "headline": "Where my experience transfers",
+                "supportingText": "Ranked against what you can already do — "
+                                  "each row says what transfers, what's missing, "
+                                  "and how the work sits against AI.",
+                "lives": [],
+                "possibilities": wide.get("items", []),
+                "possibilitiesHead": "The fields your experience reaches",
+                "rankedBy": wide.get("rankedBy"),
+                "demandCoverage": wide.get("demandCoverage"),
+                "honesty": wide.get("honesty")}
+    if action_id == "explore":
+        # ONE wide generation sweep serves both surfaces: the ranked map
+        # (fit >= the ranking floor, applied in memory) and the long list.
+        # This tile was running the full candidate sweep twice per open.
+        from .world.matching import generate_candidates
+        gen_wide = generate_candidates(db, session, min_fit=0.06)
+        gen_rank = (dict(gen_wide, candidates=[
+                        c for c in gen_wide.get("candidates") or []
+                        if c["capabilityFit"] >= 0.18 or c["isCurrentField"]])
+                    if gen_wide.get("status") == "ok" else gen_wide)
+        lives = _latest_lives(db, session, refresh=True, gen=gen_rank)
+        from . import explore as _explore
+        wide = _explore.possibilities(db, session, gen=gen_wide)
+        return {"kind": "map", "headline": "Your Opportunity Map",
+                "supportingText": "Three credible futures — explainable, none of them destiny.",
+                "lives": lives,
+                # the long list: every direction we can rank, each with its AI
+                # posture and an honest demand cell rather than a fabricated one
+                "possibilities": wide.get("items", []),
+                "rankedBy": wide.get("rankedBy"),
+                "demandCoverage": wide.get("demandCoverage"),
+                "honesty": wide.get("honesty")}
+    lives = _latest_lives(db, session)
     dims = session.dimensions or {}
     resonant = (session.practical_context or {}).get("resonant_life")
     primary = next((l for l in lives if l["key"] == resonant), lives[0] if lives else None)
@@ -358,18 +401,6 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
                 "note": "Analysis, not a verdict — it updates as your evidence does."}
     if action_id in LIVE_ACTIONS:
         return live_analysis(db, session, action_id)
-    if action_id == "explore":
-        from . import explore as _explore
-        wide = _explore.possibilities(db, session)
-        return {"kind": "map", "headline": "Your Opportunity Map",
-                "supportingText": "Three credible futures — explainable, none of them destiny.",
-                "lives": lives,
-                # the long list: every direction we can rank, each with its AI
-                # posture and an honest demand cell rather than a fabricated one
-                "possibilities": wide.get("items", []),
-                "rankedBy": wide.get("rankedBy"),
-                "demandCoverage": wide.get("demandCoverage"),
-                "honesty": wide.get("honesty")}
     if action_id == "next_move" and primary:
         from . import actions as _actions
         return _actions.next_move(db, session, primary)
@@ -430,6 +461,11 @@ NOT_YET = {
     "build": ("Build something",
               "We can't yet see which builder path fits you rather than any builder.",
               "The questions about time, money and risk are the ones that decide this."),
+    "transfer": ("Where my experience transfers",
+                 "Ranking fields against your experience needs enough capability "
+                 "evidence, and we don't hold enough of it yet.",
+                 "Tell us what you actually do — the professional questions unlock "
+                 "this list."),
 }
 
 
@@ -494,7 +530,7 @@ def _saved(db: Session, session: DiscoverSession) -> list:
 
 # tiles users can open in the current launch; everything else renders as an
 # explicit Coming soon (one place to flip as surfaces harden)
-LIVE_TILES = {"explore", "edge", "opportunities"}
+LIVE_TILES = {"explore", "edge", "opportunities", "transfer"}
 
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"
