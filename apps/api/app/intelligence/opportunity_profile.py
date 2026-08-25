@@ -47,11 +47,22 @@ def intent_read(db: Session, session: DiscoverSession, profile: dict) -> dict:
                            "confidence": round(confidence, 2), "horizon": horizon,
                            "sources": ([*cur["sources"], source] if cur else [source])}
 
-    stated = pc.get("_direction_intent")          # job | business | unsure
+    stated = pc.get("_direction_intent")          # grow_current | job | business | unsure
     if stated == "business":
         add("independence", 0.9, 0.85, "next_3_months", "stated_direction")
     elif stated == "job":
         add("stable_employment", 0.9, 0.85, "now", "stated_direction")
+    elif stated == "grow_current":
+        add("grow_current", 0.9, 0.85, "now", "stated_direction")
+
+    # V4: explicit career continuity is the strongest intent evidence there is.
+    # "I don't want to leave medicine" is a direction, stated — it outranks
+    # everything a status or trait implies.
+    continuity = pc.get("career_continuity")
+    if continuity == "preserve":
+        add("grow_current", 0.9, 0.9, "now", "explicit_statement")
+    elif continuity == "switch":
+        add("career_switch", 0.9, 0.9, "now", "explicit_statement")
 
     ei = profile.get("entrepreneurial_intent", "none")
     if ei == "operating":
@@ -79,20 +90,35 @@ def intent_read(db: Session, session: DiscoverSession, profile: dict) -> dict:
                      key=lambda i: -(i["strength"] * i["confidence"]))
     return {"version": INTENT_VERSION, "known": bool(ordered),
             "primary": ordered[0] if ordered else None, "intents": ordered,
-            "statedDirection": stated if stated in ("job", "business", "unsure") else None}
+            "statedDirection": (stated if stated in
+                                ("grow_current", "job", "business", "unsure") else None)}
 
 
 def intent_fit(candidate: dict, read: dict) -> dict:
     """How this candidate's SHAPE matches what the person is trying to do.
     A stated direction overrides trait-implied fit in both directions
     (spec §18): 'stable employment' caps business shapes low; stated
-    'business' lifts them regardless of a moderate disposition."""
+    'business' lifts them regardless of a moderate disposition. V4: growth
+    and switch intents read the candidate's relationship to the person's
+    CURRENT WORLD — "grow what I already do" is about the domain, not about
+    the employment/business shape of the opportunity."""
     if not read["known"]:
         return {"value": 0.0, "known": False}
     s = {i["intent"]: i for i in read["intents"]}
     ind = s.get("independence")
     job = s.get("stable_employment")
     t = candidate.get("type")
+    rel = candidate.get("domainRelationship")
+    grow = s.get("grow_current")
+    switch = s.get("career_switch")
+    if grow and rel:
+        v = {"within_current_domain": 0.95, "adjacent_to_current_domain": 0.6,
+             "new_domain": 0.15}.get(rel, 0.55)
+        return {"value": v, "known": True, "primary": (read["primary"] or {}).get("intent")}
+    if switch and rel:
+        v = {"within_current_domain": 0.3, "adjacent_to_current_domain": 0.65,
+             "new_domain": 0.9}.get(rel, 0.6)
+        return {"value": v, "known": True, "primary": (read["primary"] or {}).get("intent")}
     if t == "business":
         if job and not ind:
             v = 0.15                       # stated employment intent — respected
@@ -103,8 +129,10 @@ def intent_fit(candidate: dict, read: dict) -> dict:
     elif t == "career":
         if job:
             v = job["strength"]
-        elif ind and ind["strength"] >= 0.7 and ind["horizon"] != "future":
-            v = 0.35                       # actively leaving employment
+        elif ind and ind["strength"] >= 0.7 and ind["horizon"] != "future" and not grow:
+            # actively leaving employment — but never inferred for someone
+            # whose stated direction is growing what they already run
+            v = 0.35
         else:
             v = 0.55
     else:                                   # skill / transition: preparation

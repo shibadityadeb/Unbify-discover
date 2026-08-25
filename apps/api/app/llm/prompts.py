@@ -197,10 +197,19 @@ Return ONLY JSON:
 Allowed fact keys ONLY: current_status, freelance_experience, builds_things,
 commercial_evidence, years_mentioned, works_with_software,
 people_management_evidence, hands_on_technical, coordinates_delivery,
-technical_decision_authority, client_exposure, independent_projects, studies_field.
+technical_decision_authority, client_exposure, independent_projects, studies_field,
+runs_own_practice, practice_kind, career_continuity.
 "I manage codes and softwares" -> facts {"works_with_software": true}, ambiguity
-about what 'manage' means. NEVER infer roles, seniority, preference, or
-psychology. When unsure, put it in ambiguities, not facts.""",
+about what 'manage' means.
+"I run my own clinic" -> facts {"runs_own_practice": true, "practice_kind":
+"clinic", "current_status": "practice_owner"} — a profession PLUS ownership,
+never a career exit; current_status "founder" is only for someone building a
+new company, not a professional who owns their practice.
+career_continuity is "preserve" ONLY when they explicitly say they want to
+stay in / grow their current profession ("I don't want to leave medicine"),
+"switch" ONLY when they explicitly say they want out of it. Absent = omit.
+NEVER infer roles, seniority, preference, or psychology. When unsure, put it
+in ambiguities, not facts.""",
         "max_tokens": 350, "timeout": 16,
     },
 
@@ -259,6 +268,25 @@ Ground every candidate in their ACTUAL capabilities — a carpenter gets
 construction technology, digital fabrication, AI-assisted estimation; NOT
 generic software jobs. Respect constraints and location.
 
+The input includes "current_world" — the world this person ALREADY operates
+in: their profession, whether they own the practice they run, their stated
+career continuity, and the direction of change they want. This is the
+substrate every candidate must respect (it is authoritative, never a hint):
+- careerContinuity "preserve_current_profession" or "mostly_preserve":
+  EVERY candidate must grow, deepen, expand or upgrade the existing
+  profession and domain — practice growth, operations, service expansion,
+  team building, specialization, teaching, technology adoption INSIDE the
+  domain. Never propose leaving the profession.
+- changeDirection "grow": growth of the current world outranks novelty. A
+  clinic owner wanting growth gets a better clinic, not a different career.
+- careerContinuity "actively_wants_switch": new-domain candidates are now
+  appropriate; anchor them in transferable capabilities.
+- "build", "grow", "scale" mean what they mean IN THE PERSON'S DOMAIN —
+  a better clinic, a stronger firm, a larger studio. They never default to
+  software, SaaS, or startups unless the profile itself is technical.
+Technical/AI candidates are justified by the person's own domain, evidence
+and intent — never by the fact that AI is the current ecosystem theme.
+
 Treat interests, ai_experience and career_goals as DIRECTION: someone whose
 capabilities are in SaaS software and whose interests show they follow AI
 warrants candidates at that intersection (e.g. AI engineering), not only
@@ -287,7 +315,10 @@ Return ONLY JSON:
   "why_from_profile": "<one sentence tying it to THEIR capabilities>",
   "ai_leverage": 0.0, "automation_risk": 0.0, "human_advantage": 0.0,
   "search_terms": ["<2-4 job-market search phrases for this candidate>"],
-  "steps": ["<for transition type: 2-4 stage names>"]
+  "steps": ["<for transition type: 2-4 stage names>"],
+  "shape": "<one of: practice_growth|operational_improvement|service_expansion|
+team_building|specialization|leadership|teaching|advisory|technology_enablement|
+adjacent_business|new_revenue_stream|career_transition|domain_switch — or omit>"
 }]}
 ai_leverage / automation_risk / human_advantage are your structural assessment
 of the WORK itself (0-1), not market predictions.""",

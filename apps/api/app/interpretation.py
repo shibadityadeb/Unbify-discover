@@ -24,7 +24,36 @@ ALLOWED_FACT_KEYS = {
     "years_mentioned", "works_with_software", "people_management_evidence",
     "hands_on_technical", "coordinates_delivery", "technical_decision_authority",
     "client_exposure", "independent_projects", "studies_field",
+    # V4 current-world facts: owning the thing you run, and how attached you
+    # are to the profession you already have
+    "runs_own_practice", "practice_kind", "career_continuity",
 }
+
+# "I run my own clinic" is a doctor who OWNS something — a profession plus an
+# ownership role, never a career exit. The org noun is captured so the current
+# world knows what kind of thing they run; the profession itself is preserved.
+_PRACTICE_RE = re.compile(
+    r"\bi (?:run|own|operate|manage) (?:my|a|an|our)?\s*(?:own\s+)?"
+    r"(clinic|practice|firm|studio|restaurant|shop|store|salon|agency|school|"
+    r"farm|workshop|gym|pharmacy|lab|bakery|hotel|cafe|garage|consultancy|"
+    r"nursery|kitchen|gallery|surgery)\b")
+
+# explicit continuity statements — authoritative, checked preserve-first so
+# "I don't want to leave medicine" never reads as a wish to leave
+_PRESERVE_RE = re.compile(
+    r"\b(?:do\s*n[o']?t|never|not going to|no plans? to) want to "
+    r"(?:leave|quit|change|switch|stop)\b"
+    r"|\b(?:do\s*n[o']?t|never) want to (?:leave|quit|change|switch|stop)\b"
+    r"|\bwant to (?:stay|remain|keep)\b"
+    r"|\bstay(?:ing)? (?:a |an |in )\b"
+    r"|\bgrow (?:what i|my|the|this|it)\b"
+    r"|\bnot leaving\b|\bkeep (?:doing|practicing|practising|running)\b")
+_SWITCH_RE = re.compile(
+    r"\bwant to (?:leave|quit|get out of|move out of)\b"
+    r"|\bwant to (?:move|go|transition|pivot|shift) into\b"
+    r"|\bswitch(?:ing)? careers?\b"
+    r"|\bchange (?:careers?|professions?|fields?|direction)\b"
+    r"|\bleave (?:my|this|the) (?:profession|field|industry|career)\b")
 
 SOFTWARE_WORDS = ("software", "code", "codes", "coding", "app", "apps", "application",
                   "website", "websites", "program", "programs", "system", "systems")
@@ -44,8 +73,17 @@ def _pass_a_heuristic(text: str) -> dict:
 
     if any(w in t for w in ("student", "studying", "university", "college", "undergrad", "final year")):
         explicit["current_status"] = "student"
+    m_practice = _PRACTICE_RE.search(t)
+    if m_practice:
+        explicit["runs_own_practice"] = True
+        explicit["practice_kind"] = m_practice.group(1)
+        explicit["current_status"] = explicit.get("current_status") or "practice_owner"
     if any(w in t for w in ("founder", "my startup", "my company", "co-founder", "i run a")):
         explicit["current_status"] = explicit.get("current_status") or "founder"
+    if _PRESERVE_RE.search(t):
+        explicit["career_continuity"] = "preserve"
+    elif _SWITCH_RE.search(t):
+        explicit["career_continuity"] = "switch"
     if any(w in t for w in ("freelanc", "clients of my own", "my own clients")):
         explicit["freelance_experience"] = True
     if any(w in t for w in ("paid", "customers", "revenue", "sold", "earning")):
@@ -132,7 +170,13 @@ def interpret_free_text(db: Session, session: DiscoverSession, text: str,
     facts_meta = dict(pc.get("_facts", {}))
     changed: list[str] = []
     for key, value in explicit.items():
-        if key in pc and pc.get(key) not in (None, ""):
+        # continuity is a live preference, not a biographical fact — the
+        # latest explicit statement is the authoritative one (spec: user
+        # correction always wins)
+        updatable = key == "career_continuity"
+        if key in pc and pc.get(key) not in (None, "") and not updatable:
+            continue
+        if updatable and pc.get(key) == value:
             continue
         pc[key] = value
         facts_meta[key] = {"value": value, "source": "explicit_user_statement", "confidence": 1.0}
@@ -186,7 +230,8 @@ def interpret_free_text(db: Session, session: DiscoverSession, text: str,
         knowledge.emit_event(db, session,
                              "PROFESSIONAL_CONTEXT_CHANGED_PICTURE" if
                              any(k in ("current_status", "builds_things", "commercial_evidence",
-                                       "people_management_evidence") for k in changed)
+                                       "people_management_evidence", "runs_own_practice",
+                                       "career_continuity") for k in changed)
                              else "NEW_FACT_CHANGED_MODEL",
                              {"facts": changed}, importance=0.7)
     return {"explicit": explicit, "derived": derived,

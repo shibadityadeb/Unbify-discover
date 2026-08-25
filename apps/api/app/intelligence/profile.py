@@ -59,7 +59,8 @@ def _extraction_input(db: Session, session: DiscoverSession) -> dict:
                   if k in ("freelance_experience", "builds_things", "commercial_evidence",
                            "years_mentioned", "works_with_software", "people_management_evidence",
                            "hands_on_technical", "coordinates_delivery", "client_exposure",
-                           "independent_projects", "studies_field", "technical_decision_authority")},
+                           "independent_projects", "studies_field", "technical_decision_authority",
+                           "runs_own_practice", "practice_kind", "career_continuity")},
         "assets": pc.get("assets") or pc.get("al_assets") or [],
         "situation": pc.get("situation") or {},
         "geography": pc.get("geography") or pc.get("location") or "",
@@ -124,7 +125,8 @@ def _fallback_profile(db: Session, session: DiscoverSession, xin: dict) -> dict:
     if facts.get("years_mentioned"):
         p["experience"] = [f"{facts['years_mentioned']} years"]
     intent = "none"
-    if xin["currentStatus"] in ("founder", "freelance") or facts.get("freelance_experience"):
+    if (xin["currentStatus"] in ("founder", "freelance", "practice_owner")
+            or facts.get("freelance_experience") or facts.get("runs_own_practice")):
         intent = "operating"
     elif facts.get("commercial_evidence") or facts.get("independent_projects"):
         intent = "active"

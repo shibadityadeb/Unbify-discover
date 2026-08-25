@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from ..llm import embeddings as emb
 from ..models import DiscoverSession, DiscoveryCache
 from . import candidates as cand_svc
+from . import current_world as world_svc
 from . import disposition as disposition_svc
 from . import evidence as evidence_svc
 from . import opportunity_profile as oprof
@@ -69,16 +70,24 @@ def _semantic_keys(title: str, vectors: dict | None,
             if emb.similarity(tvec, vectors.get(sample)) >= SEMANTIC_MATCH}
 
 
-def _path(rec_type: str, overlap: float, ai_leverage: float) -> str:
+def _path(rec_type: str, overlap: float, ai_leverage: float,
+          relationship: str | None = None, preserving: bool = False) -> str:
     """Five possible futures (spec §9) — a deterministic reading of shape,
-    never a prediction. Business shapes are entrepreneurial; skill candidates
-    are curiosity-led; strong overlap + strong AI leverage is the LEVERAGE
-    path (existing expertise × AI); strong overlap alone is EVOLUTION
-    (continuity); weak overlap is the ADVENTURE path."""
+    never a prediction. V4: continuity is MEASURED, not proxied — a candidate
+    inside the person's own domain, for a person keeping that domain, is the
+    EVOLUTION path whatever its AI leverage or business shape; the leverage
+    path never pre-empts a continuity the person actually asked for. Business
+    shapes are entrepreneurial; skill candidates are curiosity-led; strong
+    overlap + strong AI leverage is LEVERAGE (existing expertise × AI);
+    strong overlap alone is EVOLUTION; weak overlap is ADVENTURE."""
+    if preserving and relationship == "within_current_domain":
+        return "evolution"
     if rec_type == "business":
         return "entrepreneurial"
     if rec_type == "skill":
         return "curiosity"
+    if relationship == "within_current_domain" and overlap >= 0.45:
+        return "evolution"
     if overlap >= 0.45 and ai_leverage >= 0.65:
         return "leverage"
     if overlap >= 0.45:
@@ -122,9 +131,13 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
     # the journey's human-state analysis: how this person actually works,
     # read once and applied to generation, ranking, and explanation
     nature = disposition_svc.read(session)
-    gen = cand_svc.generate(db, session, prof_payload, emerging, nature)
+    # V4: the world the person already operates in — profession, ownership,
+    # continuity, direction — read once, given to generation, retrieval,
+    # ranking and the futures map
+    world = world_svc.read(session, profile)
+    gen = cand_svc.generate(db, session, prof_payload, emerging, nature, world)
     geography = (profile.get("location") or "").strip() or "*"
-    qs = query_svc.generate(profile, gen["candidates"], geography)
+    qs = query_svc.generate(profile, gen["candidates"], geography, world)
 
     # live market sweep: inline only in the worker, bounded by query count
     # AND wall clock; the request path defers it to a job instead of hanging
@@ -168,8 +181,15 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
     intent = oprof.intent_read(db, session, profile)
     readiness = oprof.readiness_read(session)
     leverage = oprof.leverage_read(session)
+    preserving = world["continuity"]["preference"] in (
+        "preserve_current_profession", "mostly_preserve")
     recs = []
     for c in gen["candidates"]:
+        # where this candidate sits relative to the person's current world —
+        # attached BEFORE the fits so intent can read it
+        rel = world_svc.relationship(c, world)
+        c["domainRelationship"] = rel
+        cw_fit = world_svc.fit(c, world, rel)
         match = matcher.overlap(user_caps, c["requiredCapabilities"], vectors)
         impact_read = impact_svc.analyze(db, c)
         official = evidence_svc.official_evidence(db, c["title"])
@@ -191,14 +211,21 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
         r_fit = oprof.readiness_fit(c, readiness)
         l_fit = oprof.leverage_fit(c, leverage)
         comps = ranker.components(match, impact_read, demand, live, emg, disp,
-                                  sem_fit, i_fit, r_fit, l_fit)
+                                  sem_fit, i_fit, r_fit, l_fit, cw_fit)
         scored = ranker.score(comps)
         evidence_entries = official["entries"] + live["entries"]
         rec = {
             "title": c["title"], "type": c["type"],
             "origin": c.get("origin", "generated"),
+            "shape": c.get("shape"),
+            "domainRelationship": rel,
+            # the hard guardrail (spec §22): an explicit wish to keep the
+            # profession means a new-domain candidate can never outrank a
+            # within-domain one, whatever its score says
+            "continuityConflict": world_svc.switch_conflict(rel, world),
             "path": _path(c["type"], float(match.get("overall") or 0),
-                          float(impact_read.get("aiLeverage") or 0)),
+                          float(impact_read.get("aiLeverage") or 0),
+                          rel, preserving),
             "whyFromProfile": c["whyFromProfile"],
             "steps": c.get("steps") or [],
             "score": scored["score"],
@@ -232,7 +259,10 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
         }
         recs.append(rec)
 
-    recs.sort(key=lambda r: -r["score"])
+    # conflicted recommendations sort BELOW every non-conflicted one — the
+    # explicit statement is authoritative, and the alternative stays visible
+    # at the bottom rather than silently deleted
+    recs.sort(key=lambda r: (r["continuityConflict"], -r["score"]))
     # model-written explanations only for the top of the list — the fallback
     # composition covers the tail, and a page must not wait on a dozen calls
     for i, rec in enumerate(recs):
@@ -256,6 +286,9 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
             "intent": intent,
             "readiness": readiness,
             "leverage": leverage,
+            # V4: the world this person already operates in — identity,
+            # continuity preference, and change direction, with provenance
+            "currentWorld": world,
             "basis": prof_payload["basis"],
         },
         "recommendations": recs,
