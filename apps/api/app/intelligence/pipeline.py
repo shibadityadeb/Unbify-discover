@@ -264,10 +264,39 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
     # at the bottom rather than silently deleted
     recs.sort(key=lambda r: (r["continuityConflict"], -r["score"]))
     # model-written explanations only for the top of the list — the fallback
-    # composition covers the tail, and a page must not wait on a dozen calls
-    for i, rec in enumerate(recs):
-        rec["explanation"] = (explain_svc.explain(db, rec, nature) if i < 5
-                              else explain_svc._fallback(rec))
+    # composition covers the tail, and a page must not wait on a dozen calls.
+    # The five calls run CONCURRENTLY: serially they were five full model
+    # round-trips back to back (up to ~90s worst case) — the single largest
+    # wall-clock cost of a first radar open, and a direct cause of gateway
+    # runtime timeouts. Each thread gets its own short-lived session purely
+    # for LLMCall cost logging; the shared request session is never touched
+    # off-thread.
+    from ..llm import gateway as _gateway
+    top = recs[:5]
+    if len(top) > 1 and _gateway.available():
+        from concurrent.futures import ThreadPoolExecutor
+        from ..db import SessionLocal as _SessionLocal
+
+        def _explain_one(rec):
+            s = _SessionLocal()
+            try:
+                out = explain_svc.explain(s, rec, nature)
+                s.commit()
+                return out
+            except Exception:
+                s.rollback()
+                return explain_svc._fallback(rec)
+            finally:
+                s.close()
+
+        with ThreadPoolExecutor(max_workers=len(top)) as ex:
+            for rec, explanation in zip(top, ex.map(_explain_one, top)):
+                rec["explanation"] = explanation
+    else:
+        for rec in top:
+            rec["explanation"] = explain_svc.explain(db, rec, nature)
+    for rec in recs[5:]:
+        rec["explanation"] = explain_svc._fallback(rec)
     payload = {
         "profile": {
             "capabilities": profile.get("capabilities", []),

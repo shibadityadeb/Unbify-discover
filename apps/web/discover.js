@@ -1085,7 +1085,7 @@
       if ((d.possibilities || []).length) {
         const more = document.createElement("div");
         more.className = "ws-possibilities";
-        more.innerHTML = `<p class="ws-poss-head">Everything else we can rank</p>
+        more.innerHTML = `<p class="ws-poss-head">${esc(d.possibilitiesHead || "Everything else we can rank")}</p>
           <p class="ws-poss-note">${esc(d.rankedBy || "")}</p>`;
         d.possibilities.forEach((x, i) => {
           const r = document.createElement("div");

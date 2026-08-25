@@ -95,13 +95,16 @@ def _score(c: dict) -> float:
     return score
 
 
-def possibilities(db: Session, session: DiscoverSession) -> dict:
-    """Up to ten directions, each with its AI posture and an honest demand cell."""
+def possibilities(db: Session, session: DiscoverSession,
+                  gen: dict | None = None) -> dict:
+    """Up to ten directions, each with its AI posture and an honest demand
+    cell. `gen` may be a precomputed wide generate_candidates result so a
+    caller that already ran the sweep doesn't pay for it twice."""
     from .world.matching import generate_candidates
 
     # a wider net than ranking uses: this view exists to show adjacent ground,
     # and every row states its own fit so a weak match cannot masquerade
-    gen = generate_candidates(db, session, min_fit=0.06)
+    gen = gen or generate_candidates(db, session, min_fit=0.06)
     candidates = gen.get("candidates") if isinstance(gen, dict) else gen
     if not candidates:
         return {"status": "insufficient_evidence", "items": [],
@@ -109,6 +112,12 @@ def possibilities(db: Session, session: DiscoverSession) -> dict:
                         "against it responsibly."}
 
     ranked = sorted(candidates, key=_score, reverse=True)
+    # provenance is batched: one signals fetch and one evidence fetch for the
+    # whole list, instead of up to three round trips per demand-known row
+    from .world import signals as wsignals
+    demand_sigs = wsignals.signals_bulk(db, ("demand_direction",))
+    evidence_by_sig = wsignals.demand_evidence_bulk(
+        db, list({s.id: s for s in demand_sigs.values()}.values()))
     items, seen = [], set()
     for c in ranked:
         key = (c.get("occupationId"), c.get("pathway"))
@@ -118,9 +127,9 @@ def possibilities(db: Session, session: DiscoverSession) -> dict:
         ai = ai_posture(c.get("ai") or {}, c.get("label"))
         demand = _demand_state(c.get("market") or {})
         if demand["status"] == "known" and c.get("occupationId"):
-            from .world import signals as wsignals
-            sig = wsignals.signal_for(db, c["occupationId"], "demand_direction")
-            demand["evidence"] = wsignals.demand_evidence(db, sig)
+            sig = demand_sigs.get((c["occupationId"], "demand_direction"))
+            demand["evidence"] = (evidence_by_sig.get(sig.id) if sig else None) \
+                or {"sources": [], "citations": []}
         items.append({
             "occupationId": c.get("occupationId"),
             "label": c.get("label"),
