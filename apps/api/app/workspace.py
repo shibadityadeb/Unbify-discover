@@ -513,10 +513,15 @@ def workspace_summary(db: Session, session: DiscoverSession) -> dict:
     pending = pending_questions(session)
     actions = available_actions(session)
     ranked = rank_actions(db, session, actions)
+    from . import my_unbify
+    routing = my_unbify.routes(db, session)
     return {
         "type": "workspace",
         "headline": "My UNBIFY",
         "clarity": profile_clarity(session),
+        # the activation layer: which UNBIFY capability matters now, and the
+        # one question (if any) that would sharpen the answer
+        "myUnbify": routing,
         "questions": {
             "available": len(pending),
             "invite": _question_invite(db, session, pending),
