@@ -948,8 +948,87 @@
     showActions(body, ws);
   }
 
+  /* ---- My UNBIFY: the activation layer. Backend-decided routes; this only
+     renders them. One popup at most; its answer updates routing in place. */
+  function renderMyUnbify(container, routing) {
+    if (!routing) return;
+    const box = document.createElement("div");
+    box.className = "ws-mu";
+    const primary = (routing.primary || [])[0];
+    const secondary = (routing.secondary || []).slice(0, 2);
+    let html = `<p class="ws-mu-summary">${esc(routing.summary || "")}</p>`;
+    if (primary) {
+      html += `
+        <div class="ws-mu-primary">
+          <p class="ws-mu-k">Right now, the most useful direction appears to be</p>
+          <p class="ws-mu-name">${esc(primary.invite || primary.label)}</p>
+          ${primary.because ? `<p class="ws-mu-why">${esc(primary.because)}</p>` : ""}
+          <button class="dx-pill ws-mu-go" data-product="${esc(primary.product)}">${esc(primary.label)} →</button>
+        </div>`;
+    } else if (routing.noProductClearlyRelevant && !routing.nextPopup) {
+      html += `<p class="ws-mu-none">Nothing in the ecosystem clearly earns your
+        time yet — the tools below are the honest place to keep going.</p>`;
+    }
+    if (secondary.length) {
+      html += `<p class="ws-mu-k">You may also benefit from</p><div class="ws-mu-secondary">` +
+        secondary.map(r => `<button class="dx-pill ws-mu-go" data-product="${esc(r.product)}">${esc(r.invite || r.label)}</button>`).join("") +
+        `</div>`;
+    }
+    box.innerHTML = html;
+    box.querySelectorAll(".ws-mu-go").forEach(b => b.addEventListener("click", () => {
+      b.classList.add("picked");
+      fetch(`/v1/my-unbify/${sessionId}/activate`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product: b.dataset.product, action: "explored" }),
+      }).catch(() => {});
+    }));
+    if (routing.nextPopup) {
+      const p = routing.nextPopup;
+      const ask = document.createElement("div");
+      ask.className = "ws-mu-popup";
+      ask.innerHTML = `<p class="ws-mu-k">One thing we still don't know</p>
+        <p class="ws-mu-q">${esc(p.question)}</p><div class="ws-mu-opts"></div>`;
+      const opts = ask.querySelector(".ws-mu-opts");
+      (p.options || []).forEach(o => {
+        const b = document.createElement("button");
+        b.className = "dx-pill";
+        b.textContent = o.label;
+        b.addEventListener("click", async () => {
+          opts.querySelectorAll("button").forEach(x => (x.disabled = true));
+          b.classList.add("picked");
+          try {
+            const res = await fetch(`/v1/my-unbify/${sessionId}/popup`, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ popupId: p.id, optionId: o.id }),
+            });
+            if (res.ok) {
+              const updated = await res.json();
+              const fresh = document.createElement("div");
+              box.replaceWith(fresh);
+              renderMyUnbifyInto(fresh, updated);
+            }
+          } catch (e) { /* the answer is saved server-side or not — no retry loop */ }
+        });
+        opts.appendChild(b);
+      });
+      box.appendChild(ask);
+    }
+    container.appendChild(box);
+  }
+
+  function renderMyUnbifyInto(placeholder, routing) {
+    const parent = placeholder.parentElement;
+    const anchor = document.createElement("div");
+    parent.replaceChild(anchor, placeholder);
+    const frag = document.createElement("div");
+    renderMyUnbify(frag, routing);
+    if (frag.firstElementChild) parent.replaceChild(frag.firstElementChild, anchor);
+    else anchor.remove();
+  }
+
   function showActions(body, ws) {
     body.innerHTML = "";
+    renderMyUnbify(body, ws.myUnbify);
     const list = document.createElement("div");
     list.className = "ws-actions";
     (ws.actions || []).forEach((a, i) => {

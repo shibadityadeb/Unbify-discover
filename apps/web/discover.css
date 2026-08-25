@@ -294,6 +294,26 @@ body.dx-open .dx { visibility: visible; opacity: 1; transition: opacity 1s ease 
 .ws-tab.active { color: #6d5a3a; }
 .ws-tab.active::after { transform: scaleX(1); }
 .ws-body { margin-top: 4.5vh; text-align: center; }
+/* My UNBIFY — the activation layer above the tools */
+.ws-mu {
+  max-width: 620px; margin: 0 auto 4vh; padding: 22px 26px 24px; text-align: center;
+  background: rgba(253,249,240,.55); border: 1px solid rgba(201,167,110,.4);
+  border-radius: 8px; box-shadow: 0 10px 34px rgba(160,120,60,.08);
+}
+.ws-mu-summary { font-family: var(--serif); font-size: 17px; color: #6d5a3a; line-height: 1.5; }
+.ws-mu-k {
+  margin-top: 16px; font-family: var(--sans); font-size: 10px; letter-spacing: .28em;
+  text-transform: uppercase; color: #ab9668;
+}
+.ws-mu-name { margin-top: 6px; font-family: var(--serif); font-size: 21px; color: #74561f; }
+.ws-mu-why { margin-top: 6px; font-size: 13.5px; color: #8a795c; line-height: 1.55; }
+.ws-mu-none { margin-top: 12px; font-size: 13.5px; color: #8a795c; line-height: 1.55; }
+.ws-mu-primary .ws-mu-go { margin-top: 12px; }
+.ws-mu-secondary { margin-top: 8px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.ws-mu-popup { margin-top: 18px; padding-top: 16px; border-top: 1px dashed rgba(201,167,110,.45); }
+.ws-mu-q { margin-top: 6px; font-family: var(--serif); font-size: 16px; color: #6d5a3a; }
+.ws-mu-opts { margin-top: 10px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+
 .ws-actions { display: flex; flex-direction: column; gap: 12px; max-width: 620px; margin: 0 auto; }
 .ws-action {
   display: flex; align-items: baseline; gap: 16px; text-align: left;

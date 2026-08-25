@@ -266,6 +266,67 @@ def intelligence_feedback(session_id: str, body: ArtifactFeedback,
     return {"ok": True}
 
 
+# ---------------- My UNBIFY: product routing + contextual popups ----------
+
+@router.get("/my-unbify/{session_id}/routes")
+def my_unbify_routes(session_id: str, db: Session = Depends(get_db)):
+    """The activation layer: which UNBIFY capability would make the biggest
+    difference now, derived from the existing Opportunity Profile. Routing is
+    deterministic and explainable; the LLM plays no part in it."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "My UNBIFY opens after the story completes")
+    from .. import my_unbify
+    out = my_unbify.routes(db, session)
+    emit(db, session_id, "myunbify.routes",
+         {"primary": [r["product"] for r in out["primary"]],
+          "needsClarification": out["needsClarification"]})
+    db.commit()
+    return out
+
+
+class PopupAnswer(BaseModel):
+    popupId: str
+    optionId: str
+
+
+@router.post("/my-unbify/{session_id}/popup")
+def my_unbify_popup(session_id: str, body: PopupAnswer,
+                    db: Session = Depends(get_db)):
+    """One small answer → evidence → updated routing, in the same response.
+    Popup answers flow through the standard evidence path — no separate
+    My UNBIFY state store."""
+    session = _get_session(db, session_id)
+    from .. import my_unbify
+    if not my_unbify.apply_popup(db, session, body.popupId, body.optionId):
+        raise HTTPException(422, "unknown popup or option")
+    out = my_unbify.routes(db, session)
+    emit(db, session_id, "myunbify.popup",
+         {"popup": body.popupId, "option": body.optionId})
+    db.commit()
+    return out
+
+
+class RouteAction(BaseModel):
+    product: str
+    action: str = "explored"
+
+
+@router.post("/my-unbify/{session_id}/activate")
+def my_unbify_activate(session_id: str, body: RouteAction,
+                       db: Session = Depends(get_db)):
+    """Route interaction joins the Human Opportunity Graph — the system
+    learns which capability helps which state, never which gets clicks."""
+    session = _get_session(db, session_id)
+    from .. import my_unbify
+    if not my_unbify.record_activation(db, session, body.product, body.action):
+        raise HTTPException(422, "unknown product or action")
+    emit(db, session_id, "myunbify.activation",
+         {"product": body.product, "action": body.action})
+    db.commit()
+    return {"ok": True}
+
+
 @router.get("/discover/sessions/{session_id}/intelligence/growth")
 def intelligence_profile_growth(session_id: str, force: bool = False,
                                 db: Session = Depends(get_db)):
