@@ -16,6 +16,17 @@ PART THREE — MY UNBIFY (persistent workspace)
 DISCOVER_WORKSPACE:  QUESTIONS (precision) · ACTIONS (progress, ranked)
 ```
 
+**How it works, visually:** [docs/how-unbify-thinks.md](docs/how-unbify-thinks.md)
+walks the whole architecture with diagrams — user → journey → evidence engine →
+current world → opportunity spaces → eligibility gate → ranking → My UNBIFY
+routing → the learning loop, plus the honesty invariants each layer enforces.
+
+```mermaid
+flowchart LR
+    U(("person")) --> J["journey"] --> E["evidence<br/>43 dims · current world"] --> O["opportunity engines<br/>spaces → gate → rank"] --> S["surfaces<br/>Radar · Map · My UNBIFY"] --> U
+    S -.-> L["learning loop"] -.-> J
+```
+
 **Materialization** (`app/materialization.py`) converts the story into objects
 the user can save, test, compare and act on. The Final Mirror is the
 Transformation closing — evidence decides which beats exist (what survived /
