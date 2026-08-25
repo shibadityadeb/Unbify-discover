@@ -169,6 +169,11 @@ def _latest_lives(db: Session, session: DiscoverSession, refresh: bool = False,
     return (session.practical_context or {}).get("_lives", [])
 
 
+def _written_experiment(opp: Opportunity) -> str:
+    from .actions import _written_step
+    return _written_step({"name": opp.title, "pathway": opp.pathway_type})
+
+
 def _life_payload(opp: Opportunity, item: RecommendationItem) -> dict:
     factors = item.factor_contributions or {}
     narrative = item.narrative or {}
@@ -191,8 +196,9 @@ def _life_payload(opp: Opportunity, item: RecommendationItem) -> dict:
         "whyThis": [{"factor": k.replace("fit:", "").replace("_", " "), "value": round(v, 2)}
                     for k, v in sorted(factors.items(), key=lambda kv: -abs(kv[1]))
                     if not k.startswith("_")][:5],
-        "firstExperiment": f"Give {opp.title} two honest hours this week: " +
-                           (opp.skill_gaps[0] if opp.skill_gaps else "sketch the first concrete step") + ".",
+        # the experiment follows the opportunity's own pathway shape — never
+        # the one-size "two honest hours" sentence (V5 §23)
+        "firstExperiment": _written_experiment(opp),
         "skillGaps": opp.skill_gaps,
     }
 

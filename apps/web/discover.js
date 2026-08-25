@@ -87,7 +87,21 @@
     alignment: "ALIGNMENT", transformation: "TRANSFORMATION",
   };
 
-  async function open(chapter, onUnavailable) {
+  /* Single-flight: on a slow link the chapter-entry failsafe unlocks the page
+     while the first request is still in flight, and another scroll or click
+     re-enters the chapter. Each late response then rendered ANOTHER copy of
+     the same question beside the first. One open at a time; re-entries join
+     the in-flight one instead of starting their own. */
+  let openInFlight = null;
+
+  function open(chapter, onUnavailable) {
+    if (openInFlight) return openInFlight;
+    openInFlight = _open(chapter, onUnavailable)
+      .finally(() => { openInFlight = null; });
+    return openInFlight;
+  }
+
+  async function _open(chapter, onUnavailable) {
     ensureDom();
     clearTimeout(closeTimer);          // never let a previous close() blank us
     closeTimer = null;
@@ -101,6 +115,7 @@
         data = await api(`/sessions/${sessionId}/advance`, { to: target });
       }
       document.body.classList.add("dx-open");
+      clearStage();                    // an open is always a fresh entry
       handlePayload(data);
     } catch (e) {
       console.info("Discover experience needs the API server (see README) — continuing the cinematic journey.", e.message);
@@ -1610,7 +1625,10 @@
   function render(it) {
     shownAt = Date.now();
     armAssist(it);
-    const scene = newScene();
+    /* a question is always the ONLY scene on stage — fresh, not appended, so
+       duplicate payloads (races, retries, re-entries) can never stack copies
+       of the same card side by side */
+    const scene = newSceneFresh();
     if (it.bridge) {
       const b = document.createElement("p");
       b.className = "dx-bridge";

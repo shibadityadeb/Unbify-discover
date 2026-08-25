@@ -13,6 +13,7 @@ from ..models import DiscoverSession, DiscoveryCache
 from . import candidates as cand_svc
 from . import current_world as world_svc
 from . import disposition as disposition_svc
+from . import spaces as spaces_svc
 from . import evidence as evidence_svc
 from . import opportunity_profile as oprof
 from . import explain as explain_svc
@@ -183,12 +184,23 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
     leverage = oprof.leverage_read(session)
     preserving = world["continuity"]["preference"] in (
         "preserve_current_profession", "mostly_preserve")
+    # V5 STAGE 1 — space selection + eligibility, BEFORE any scoring. An
+    # ineligible candidate never reaches the ranker, so no downstream factor
+    # (semantic fit, AI leverage, demand) can rescue it. Rejections are
+    # recorded, not hidden: the payload says what was excluded and why.
+    space_selection = spaces_svc.select(world)
+    rejected = []
     recs = []
     for c in gen["candidates"]:
         # where this candidate sits relative to the person's current world —
         # attached BEFORE the fits so intent can read it
         rel = world_svc.relationship(c, world)
         c["domainRelationship"] = rel
+        gate = spaces_svc.eligibility(c, rel, world)
+        if not gate["eligible"]:
+            rejected.append({"title": c["title"], "shape": c.get("shape"),
+                             "domainRelationship": rel, "reason": gate["reason"]})
+            continue
         cw_fit = world_svc.fit(c, world, rel)
         match = matcher.overlap(user_caps, c["requiredCapabilities"], vectors)
         impact_read = impact_svc.analyze(db, c)
@@ -219,6 +231,9 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
             "origin": c.get("origin", "generated"),
             "shape": c.get("shape"),
             "domainRelationship": rel,
+            # which opportunity space this belongs to — the radar's primary
+            # space is decided by the selector, never by raw score
+            "space": spaces_svc.space_of(rel),
             # the hard guardrail (spec §22): an explicit wish to keep the
             # profession means a new-domain candidate can never outrank a
             # within-domain one, whatever its score says
@@ -259,10 +274,14 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
         }
         recs.append(rec)
 
-    # conflicted recommendations sort BELOW every non-conflicted one — the
-    # explicit statement is authoritative, and the alternative stays visible
-    # at the bottom rather than silently deleted
-    recs.sort(key=lambda r: (r["continuityConflict"], -r["score"]))
+    # V5 ordering: the space the selector weighted highest leads, whatever
+    # raw scores say — a new-world card can never outrank the primary space
+    # for a person who is staying (spec §36/§39). Within a space, score
+    # decides; conflicted recs still sink. A candidate whose space is
+    # unassessed (unknown world) rides on score alone at neutral weight.
+    sw = space_selection["weights"]
+    recs.sort(key=lambda r: (-(sw.get(r["space"], max(sw.values()))),
+                             r["continuityConflict"], -r["score"]))
     # model-written explanations only for the top of the list — the fallback
     # composition covers the tail, and a page must not wait on a dozen calls.
     # The five calls run CONCURRENTLY: serially they were five full model
@@ -321,6 +340,17 @@ def run(db: Session, session: DiscoverSession, force: bool = False,
             "basis": prof_payload["basis"],
         },
         "recommendations": recs,
+        # V5: the two questions, answered separately. The radar's primary
+        # space holds the strongest moves from the position the person
+        # already occupies; exploration holds futures — visible, labeled,
+        # never competing with the primary space on raw score. The backend
+        # is the source of truth for these categories (spec §13).
+        "spaces": {s: [r["title"] for r in recs if r["space"] == s]
+                   for s in spaces_svc.SPACES
+                   if any(r["space"] == s for r in recs)},
+        "spaceSelection": space_selection,
+        # excluded before ranking, with reasons — honesty over silence
+        "rejected": rejected,
         # multiple futures, never one prediction (spec §9): how the ranked
         # list distributes across the five path shapes
         "futures": {p: [r["title"] for r in recs if r["path"] == p]

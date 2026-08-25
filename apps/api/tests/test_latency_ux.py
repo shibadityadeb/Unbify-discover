@@ -252,7 +252,11 @@ def test_chapter_transitions_acknowledge_and_survive_a_fast_open():
     # the deferred stage wipe must be cancellable, and open() must cancel it
     close_fn = js.split("function close() {")[1].split("}")[0]
     assert "closeTimer" in close_fn, "the stage wipe must be tracked so it can be cancelled"
-    open_fn = js.split("async function open(chapter")[1][:400]
+    # open() is single-flight (V5: duplicate-scene fix); the working body
+    # moved to _open, which must still cancel a pending wipe
+    assert "openInFlight" in js.split("function open(chapter")[1][:400], \
+        "open must be single-flight so re-entries can never stack scenes"
+    open_fn = js.split("async function _open(chapter")[1][:400]
     assert "clearTimeout(closeTimer)" in open_fn, \
         "opening a chapter must cancel a pending wipe or it can blank the new scene"
 

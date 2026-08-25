@@ -187,6 +187,15 @@ def generate_candidates(db: Session, session: DiscoverSession,
 def rank(candidates: list[dict], session: DiscoverSession, intent: str | None = None) -> list[dict]:
     w = INTENT_WEIGHTS.get(intent, INTENT_WEIGHTS[None])
     pc = session.practical_context or {}
+    # V5: the person's current world shapes eligibility of the whole list —
+    # capability similarity alone must never carry an occupation from a
+    # different world past someone who said they are staying in theirs.
+    # Structural, not per-profession: the factor reads only continuity and
+    # each candidate's own relationship flags (current field / documented
+    # transition), never an occupation name.
+    from ..intelligence import current_world as world_svc
+    world = world_svc.read(session)
+    continuity = world["continuity"]["preference"]
     ranked = []
     for c in candidates:
         factors: dict[str, float] = {}
@@ -194,6 +203,12 @@ def rank(candidates: list[dict], session: DiscoverSession, intent: str | None = 
         # actual experience is the strongest evidence there is — the user's
         # own field and its documented transitions outrank inferred fits
         factors["experience_leverage"] = 0.7 if c["isCurrentField"] else (0.4 if c["isKnownTransition"] else 0.0)
+        if continuity in ("preserve_current_profession", "mostly_preserve"):
+            factors["world_continuity"] = (0.5 if c["isCurrentField"]
+                                           else 0.1 if c["isKnownTransition"]
+                                           else -0.75)
+        elif continuity == "actively_wants_switch":
+            factors["world_continuity"] = -0.15 if c["isCurrentField"] else 0.2
         demand = c["market"]["demand"]
         factors["market_demand"] = ((demand - 0.35) * c["market"]["confidence"]
                                     * w.get("demand", 1.0)) if demand is not None else 0.0
