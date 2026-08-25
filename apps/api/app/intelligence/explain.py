@@ -9,6 +9,51 @@ from sqlalchemy.orm import Session
 from ..llm import gateway
 
 
+# V5 §23: the first experiment follows the OPPORTUNITY SHAPE, not a generic
+# two-hours template. Shape templates are profession-free; the person's own
+# domain gives them their meaning.
+_SHAPE_STEPS = {
+    "practice_growth": ("Write down where growth is actually constrained right now "
+                        "— hours, capacity, clients, or referrals — and name the "
+                        "single binding constraint."),
+    "operational_improvement": ("Map one recurring workflow end to end and mark its "
+                                "single biggest friction point."),
+    "service_expansion": ("List the three requests people already bring you that "
+                          "you currently turn away — one of them is the expansion."),
+    "team_building": ("Write the one-page description of the first piece of work "
+                      "you would hand to someone else."),
+    "specialization": ("Go through your recent work and identify the cases where "
+                       "you created unusual value — what do they have in common?"),
+    "technology_enablement": ("Pick one repetitive workflow where a tool could "
+                              "assist without replacing your judgment, and run it "
+                              "on one real case."),
+    "adjacent_business": ("Find two people who already pay for this kind of help "
+                          "and ask what they paid and what annoyed them."),
+    "new_revenue_stream": ("Price the smallest sellable version of this and offer "
+                           "it to one person who already trusts your work."),
+    "leadership": ("Take one decision you currently escalate or absorb, and make "
+                   "it explicitly — write down what you decided and why."),
+    "teaching": ("Teach one session of what you know to one real learner and ask "
+                 "for blunt feedback."),
+    "advisory": ("Offer one structured hour of advice to someone facing the "
+                 "problem you know best, and notice what they ask."),
+    "career_transition": ("Run one low-risk validation: spend a day shadowing or "
+                          "interviewing someone already doing this."),
+    "domain_switch": ("Run one low-risk validation: spend a day shadowing or "
+                      "interviewing someone already doing this."),
+}
+
+
+def _first_step(rec: dict, gap: str | None) -> str:
+    step = _SHAPE_STEPS.get(rec.get("shape") or "")
+    if step:
+        return step
+    if gap:
+        return (f"Spend two hours this week closing the {gap} gap on a real "
+                f"example of your own work.")
+    return "Give this two honest hours this week: sketch the first concrete step."
+
+
 def _fallback(rec: dict) -> dict:
     match = rec.get("skillOverlap") or {}
     have = ", ".join((match.get("have") or match.get("transferable") or [])[:3])
@@ -41,9 +86,7 @@ def _fallback(rec: dict) -> dict:
                            if market_bits else
                            "Market evidence is currently insufficient — treat this as a "
                            "capability match, not a demand claim."),
-        "firstStep": (f"Spend two hours this week closing the {gap} gap on a real example "
-                      f"of your own work." if gap else
-                      "Give this two honest hours this week: sketch the first concrete step."),
+        "firstStep": _first_step(rec, gap),
         "basis": "deterministic_fallback",
         "evidenceSources": sorted({e.get("source") for e in ev if e.get("source")}),
     }

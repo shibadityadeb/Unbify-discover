@@ -60,7 +60,8 @@ def _written_step(direction: dict) -> str:
     """The always-available concrete action, built from the direction itself."""
     name = _short_title(direction.get("name") or direction.get("label") or "this work", 40)
     pathway = (direction.get("pathway") or "").lower()
-    if pathway in ("business_ownership", "problem_business", "entrepreneurship", "builder"):
+    if pathway in ("business_ownership", "problem_business", "entrepreneurship",
+                   "builder", "practice_ownership"):
         return (f"Find two people who already pay for {name} work and ask what they paid, "
                 "what annoyed them, and who else they considered.")
     if pathway in ("consulting", "contracting", "freelancing"):

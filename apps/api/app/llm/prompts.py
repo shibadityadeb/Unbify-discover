@@ -287,6 +287,18 @@ substrate every candidate must respect (it is authoritative, never a hint):
 Technical/AI candidates are justified by the person's own domain, evidence
 and intent — never by the fact that AI is the current ecosystem theme.
 
+Model the OPPORTUNITY separately from the PATH to it. The same underlying
+opportunity (e.g. clinical AI) can be reached by adopting it inside the
+current practice, by advising, by implementing, or by transitioning into a
+new role — and the person's continuity decides which path you express:
+- preserve/mostly_preserve: NEVER title a candidate "X to Y" or "transition
+  into…". Express the opportunity as the current profession upgraded —
+  "AI-enabled clinical research" for a practicing physician, not "Doctor to
+  Medical AI Researcher". Do not generate career_transition/domain_switch
+  shapes at all for these users; an eligibility layer rejects them anyway.
+- actively_wants_switch: staged transition candidates are appropriate; name
+  the stages in steps.
+
 Treat interests, ai_experience and career_goals as DIRECTION: someone whose
 capabilities are in SaaS software and whose interests show they follow AI
 warrants candidates at that intersection (e.g. AI engineering), not only
