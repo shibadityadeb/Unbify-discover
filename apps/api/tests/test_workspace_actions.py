@@ -25,10 +25,11 @@ def test_improve_absent_for_everyone_else():
 
 
 def test_launch_scope_live_tiles():
-    """Launch state: the Opportunity Map, the Edge, the radar and the
-    transfer list are live; every other action ships visible but explicitly
-    Coming soon, sorted after them — an honest label instead of a tile that
-    errors when tapped."""
+    """Launch state: the Edge, the radar and the transfer list are live;
+    every other action ships visible but explicitly Coming soon, sorted
+    after them — an honest label instead of a tile that errors when tapped.
+    (The old catalog-backed Opportunity Map was retired: its three canned
+    archetypes ignored the person's actual profession.)"""
     from app.workspace import LIVE_TILES, rank_actions
 
     class _DB:                       # rank_actions only queries MaterialObject
@@ -40,9 +41,9 @@ def test_launch_scope_live_tiles():
 
     s = _session("employed_good")
     ranked = rank_actions(_DB(), s, available_actions(s))
-    assert LIVE_TILES == {"explore", "edge", "opportunities", "transfer"}
+    assert LIVE_TILES == {"edge", "opportunities", "transfer"}
     live = [a for a in ranked if not a["comingSoon"]]
-    assert {a["id"] for a in live} == {"explore", "edge", "opportunities", "transfer"}
+    assert {a["id"] for a in live} == {"edge", "opportunities", "transfer"}
     assert all(not a["comingSoon"] for a in ranked[:len(live)]), \
         "the live tiles lead the list"
     for a in ranked[len(live):]:

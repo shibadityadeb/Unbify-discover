@@ -89,13 +89,14 @@ def test_recommend_accepts_precomputed_generation(db):
     assert rec is not None
 
 
-def test_explore_still_ships_both_surfaces(db):
+def test_retired_explore_action_answers_honestly(db):
+    """The catalog-backed Opportunity Map is retired: its three canned
+    archetypes ignored the person's actual profession. An old client asking
+    for it gets the honest not-ready shape, not a crash."""
     from app import workspace
     s = make_session(db, practical={
         "current_occupation_title": "software engineer",
         "professional": {"domain": "software"},
         "works_with_software": True, "builds_things": True})
     out = workspace.action_content(db, s, "explore")
-    assert out["kind"] == "map"
-    assert out["possibilities"], "the long list still rides with the map"
-    assert isinstance(out["lives"], list)
+    assert out["kind"] == "single"
