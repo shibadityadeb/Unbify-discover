@@ -591,20 +591,39 @@ body.dx-open .dx { visibility: visible; opacity: 1; transition: opacity 1s ease 
 /* A summary you take in, not a document you read through. Sections used to
    stack end to end with 10vh between them, so the findings began several
    scrolls below the fold and nothing could be compared side by side. */
-.dx-matpage { min-height: 100%; padding: 5vh 0 8vh; display: flex; flex-direction: column;
-  align-items: stretch; gap: 24px; width: min(1040px, 94vw); margin: 0 auto; }
-/* Multi-column rather than grid: the panels are different heights, and a grid
-   left one stranded on its own row with dead space beside it. Columns balance
-   the flow instead, so the page reads as one board. */
-.dx-mat-columns { columns: 2 400px; column-gap: 20px; width: 100%; }
+.dx-matpage { min-height: 100%; padding: 4vh 0 5vh; display: flex; flex-direction: column;
+  align-items: stretch; gap: 22px; width: min(1040px, 94vw); margin: 0 auto; }
+/* An importance-aware grid, not balancing columns: every panel is exactly as
+   tall as its content (align-items: start — no stretching to match a
+   neighbor), a dense panel earns the full row (.wide), a thin one shares a
+   row, and DOM order stays the reading order. */
+.dx-mat-columns {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 18px; width: 100%; align-items: start;
+}
 .dx-mat-sec { width: 100%; opacity: 0; transform: translateY(14px);
   transition: opacity .7s ease, transform .7s cubic-bezier(.3,.6,.3,1); }
-/* a panel inside the grid gets its own ground so the columns read as columns */
+/* a panel inside the grid gets its own ground so the grid reads as a board */
 .dx-mat-columns > .dx-mat-sec {
   border: 1px solid rgba(163, 118, 47, .18); border-radius: 14px;
-  padding: 18px 20px; background: rgba(255, 252, 245, .55);
-  break-inside: avoid; -webkit-column-break-inside: avoid;
-  display: inline-block; width: 100%; margin-bottom: 20px;
+  padding: 16px 18px; background: rgba(255, 252, 245, .55);
+  height: auto;
+}
+/* content decides the span: many entries → the full row */
+.dx-mat-columns > .dx-mat-sec.wide { grid-column: 1 / -1; }
+/* a compact list panel keeps its quiet footprint */
+.dx-mat-columns > .dx-mat-sec.compact { padding: 14px 18px; }
+/* a deliberately small informational state — never a large blank card */
+.dx-mat-columns > .dx-mat-sec.slim {
+  padding: 12px 16px; background: rgba(163, 118, 47, .04);
+  border-style: dashed;
+}
+/* readings present but none strong enough to state as fact */
+.dx-mat-sec.limited { opacity: 1; }
+.dx-mkt-none { font-family: var(--serif); font-size: 15.5px; color: #6d5320; }
+.dx-mkt-none-why {
+  font-family: var(--sans); font-size: 11.5px; line-height: 1.55;
+  color: #a98f5e; margin-top: 5px; font-style: italic;
 }
 .dx-mat-sec.in { opacity: 1; transform: translateY(0); }
 .dx-mat-h { font-family: var(--sans); font-size: 10px; letter-spacing: .32em; text-transform: uppercase;
@@ -1319,3 +1338,64 @@ body.dx-busy-on { cursor: progress; }
 .ws-fi-src { margin-top: 8px; padding: 9px 12px; background: rgba(151, 134, 110, .08); border-radius: 8px; }
 .ws-fi-src-row { font-family: var(--sans); font-size: 11.5px; line-height: 1.7; color: #6e6557; }
 .ws-fi-src-row a { color: #8a5a2e; }
+
+/* ============ dynamic-intelligence presentation (docs/dynamic-intelligence-ui.md) ============ */
+
+/* the uncertainty list: each unknown clamps to two lines until asked (§6/§11);
+   expansion is keyboard-reachable, not hover-only */
+.dx-gap-why {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; cursor: pointer;
+}
+.dx-gap-why.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.dx-gap-why:focus-visible { outline: 1px solid rgba(200, 150, 84, .6); outline-offset: 2px; }
+.dx-mat-more {
+  align-self: flex-start; margin-top: 2px;
+  font-family: var(--sans); font-size: 11px; letter-spacing: .12em;
+  text-transform: uppercase; color: #97794a;
+  background: none; border: none; cursor: pointer; padding: 2px 0;
+}
+.dx-mat-more:hover, .dx-mat-more:focus-visible { color: #8a5a2e; }
+
+/* a failed component collapses to a small honest note (§22) */
+.dx-mat-error-line {
+  font-family: var(--sans); font-size: 12px; line-height: 1.6; color: #a98f5e;
+}
+
+/* the closing area: a rule, one line, the ways forward — no dead zone (§20) */
+.dx-mat-close { text-align: center; margin-top: 6px; }
+.dx-mat-close-rule {
+  display: block; width: 64px; height: 1px; margin: 0 auto 14px;
+  background: rgba(163, 118, 47, .4);
+}
+.dx-mat-close-note {
+  font-family: var(--serif); font-size: clamp(16px, 2.2vh, 20px);
+  color: #7a5d28; margin-bottom: 6px;
+}
+.dx-mat-close .dx-explore-note { margin: 4px auto 0; max-width: 46em; }
+.dx-mat-close-acts {
+  display: flex; gap: 12px; justify-content: center; align-items: center;
+  flex-wrap: wrap; margin-top: 14px;
+}
+.dx-mat-close-acts .dx-close-cta { min-width: 0; width: auto; }
+.dx-mat-close .dx-surfaces { margin-top: 20px; }
+
+/* skeletons: shaped like the component they become, never a large empty card (§21) */
+.dx-skel { border-radius: 8px; background: rgba(163, 118, 47, .1); position: relative; overflow: hidden; }
+.dx-skel::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 252, 245, .6) 50%, transparent 70%);
+  animation: dxSkelSweep 1.6s ease-in-out infinite;
+}
+@keyframes dxSkelSweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.dx-skel-line { height: 13px; margin-top: 8px; }
+.dx-skel-line.w60 { width: 60%; }
+.dx-skel-line.w85 { width: 85%; }
+@media (prefers-reduced-motion: reduce) { .dx-skel::after { animation: none; } }
+
+/* mobile: the grid collapses to one column in priority (= DOM) order (§10) */
+@media (max-width: 700px) {
+  .dx-mat-columns { grid-template-columns: 1fr; gap: 14px; }
+  .dx-matpage { gap: 16px; }
+  .dx-mat-close-acts { flex-direction: column; }
+}
