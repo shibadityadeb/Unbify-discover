@@ -52,15 +52,15 @@ def test_full_journey(client):
                   "STORY_COMPLETE", "DISCOVER_WORKSPACE"]:
         assert state in seen_states, f"never reached {state}"
 
-    # the Opportunity Map lives inside ACTIONS
+    # the recommendation surface lives inside ACTIONS (the catalog-backed
+    # Opportunity Map is retired — the intelligence radar is the surface)
     ws = client.get(f"/v1/workspace/{sid}").json()
     assert ws["clarity"] in ("Early", "Developing", "Strong", "Very strong")
     action_ids = [a["id"] for a in ws["actions"]]
-    assert "explore" in action_ids and "next_move" in action_ids
-    mp = client.get(f"/v1/workspace/{sid}/actions/explore").json()
-    assert mp["kind"] == "map" and len(mp["lives"]) == 3
-    assert all(l.get("whyThis") for l in mp["lives"]), "recommendations must be explainable"
-    assert len({l["pathway"] for l in mp["lives"]}) >= 2, "map must be diverse"
+    assert "opportunities" in action_ids and "next_move" in action_ids
+    assert "explore" not in action_ids, "the retired Opportunity Map tile resurfaced"
+    mp = client.get(f"/v1/workspace/{sid}/actions/opportunities").json()
+    assert mp["kind"] == "intelligence"
 
     # adaptive Questions: one at a time, never a form; answers update the profile
     q = client.post(f"/v1/workspace/{sid}/questions/next").json()
@@ -71,8 +71,10 @@ def test_full_journey(client):
     assert r["state"] == "DISCOVER_WORKSPACE"
 
     # activation records the chosen path without ending the workspace
+    recs = mp.get("recommendations") or []
+    chosen = recs[0]["title"] if recs else "career_ai_ops_lead"
     r = client.post(f"/v1/discover/sessions/{sid}/activate",
-                    json={"action": "start", "opportunityId": mp["lives"][0]["key"]})
+                    json={"action": "start", "opportunityId": chosen})
     assert r.status_code == 200 and r.json()["state"] == "DISCOVER_WORKSPACE"
 
 
@@ -140,7 +142,7 @@ def test_every_workspace_action_names_its_own_blocker():
     """
     from app import workspace
 
-    for action_id in ("compare", "explore", "test_direction", "next_move", "build"):
+    for action_id in ("compare", "test_direction", "next_move", "build"):
         out = workspace._not_yet(action_id, lives=[{"key": "one"}])
         assert out["headline"] != "Not ready yet", f"{action_id} fell back to the generic message"
         assert out["title"], f"{action_id} did not say what is missing"

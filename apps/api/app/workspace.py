@@ -226,7 +226,6 @@ def available_actions(session: DiscoverSession) -> list[dict]:
         {"id": "trajectory", "label": "My AI trajectory",
          "hint": "Is what you already do gaining value in the AI economy?"},
         {"id": "position", "label": "Analyze my current professional position", "hint": "Fit, friction, leverage, optionality"},
-        {"id": "explore", "label": "Explore my possibilities", "hint": "Your ranked Opportunity Map"},
         {"id": "next_move", "label": "My best next move", "hint": "One high-value step, this week"},
         {"id": "test_direction", "label": "Test a direction", "hint": "A small, low-risk experiment"},
         {"id": "gaps", "label": "What am I missing?", "hint": "Skill and evidence gaps that matter"},
@@ -341,28 +340,6 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
                 "rankedBy": wide.get("rankedBy"),
                 "demandCoverage": wide.get("demandCoverage"),
                 "honesty": wide.get("honesty")}
-    if action_id == "explore":
-        # ONE wide generation sweep serves both surfaces: the ranked map
-        # (fit >= the ranking floor, applied in memory) and the long list.
-        # This tile was running the full candidate sweep twice per open.
-        from .world.matching import generate_candidates
-        gen_wide = generate_candidates(db, session, min_fit=0.06)
-        gen_rank = (dict(gen_wide, candidates=[
-                        c for c in gen_wide.get("candidates") or []
-                        if c["capabilityFit"] >= 0.18 or c["isCurrentField"]])
-                    if gen_wide.get("status") == "ok" else gen_wide)
-        lives = _latest_lives(db, session, refresh=True, gen=gen_rank)
-        from . import explore as _explore
-        wide = _explore.possibilities(db, session, gen=gen_wide)
-        return {"kind": "map", "headline": "Your Opportunity Map",
-                "supportingText": "Three credible futures — explainable, none of them destiny.",
-                "lives": lives,
-                # the long list: every direction we can rank, each with its AI
-                # posture and an honest demand cell rather than a fabricated one
-                "possibilities": wide.get("items", []),
-                "rankedBy": wide.get("rankedBy"),
-                "demandCoverage": wide.get("demandCoverage"),
-                "honesty": wide.get("honesty")}
     lives = _latest_lives(db, session)
     dims = session.dimensions or {}
     resonant = (session.practical_context or {}).get("resonant_life")
@@ -452,10 +429,6 @@ NOT_YET = {
                 "have {n} so far.",
                 "Answering a few more questions widens the map — the second direction is "
                 "what makes a comparison mean anything."),
-    "explore": ("Your Opportunity Map",
-                "The map ranks directions against your evidence, and there isn't enough "
-                "of it yet to rank anything responsibly.",
-                "The Questions tab has the ones that would move this most."),
     "test_direction": ("Test a direction",
                        "An experiment has to test a specific direction, and none is "
                        "settled enough yet to be worth a week of your time.",
@@ -541,7 +514,7 @@ def _saved(db: Session, session: DiscoverSession) -> list:
 
 # tiles users can open in the current launch; everything else renders as an
 # explicit Coming soon (one place to flip as surfaces harden)
-LIVE_TILES = {"explore", "edge", "opportunities", "transfer"}
+LIVE_TILES = {"edge", "opportunities", "transfer"}
 
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"
@@ -552,7 +525,7 @@ ACTION_PRIORS = {
     "whats_changing": {"value": 0.8, "effort": 0.15},
     "transfer": {"value": 0.75, "effort": 0.15},
     "independent_paths": {"value": 0.7, "effort": 0.2},
-    "explore": {"value": 0.9, "effort": 0.1}, "position": {"value": 0.8, "effort": 0.15},
+    "position": {"value": 0.8, "effort": 0.15},
     "test_direction": {"value": 0.85, "effort": 0.3}, "next_move": {"value": 0.7, "effort": 0.15},
     "gaps": {"value": 0.65, "effort": 0.1}, "build": {"value": 0.6, "effort": 0.35},
     "improve": {"value": 0.6, "effort": 0.2}, "expertise_income": {"value": 0.65, "effort": 0.3},
@@ -571,8 +544,6 @@ def rank_actions(db: Session, session: DiscoverSession, actions: list[dict]) -> 
     for a in actions:
         prior = ACTION_PRIORS.get(a["id"], {"value": 0.5, "effort": 0.25})
         relevance = 1.0
-        if a["id"] == "explore" and has_directions:
-            relevance = 1.2                      # the map already exists — cheap to open
         if a["id"] == "test_direction":
             relevance = 1.3 if (has_directions and not testing) else 0.6
         if a["id"] == "gaps":
