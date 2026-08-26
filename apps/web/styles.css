@@ -102,15 +102,6 @@ body {
 .chapters li.active .num { color: var(--orange); font-weight: 500; }
 .chapters li.active .name { color: #4c443b; }
 
-/* connector from active chapter to orbit node — beneath the orbit layer, so
-   a travelling node crossing its path passes over the line, never under it */
-.connector { position: fixed; z-index: 4; height: 1px; pointer-events: none; opacity: 0; animation: fadeOnly 1.4s ease 3.8s both; }
-.connector-line { position: absolute; left: 0; top: 0; right: 0; height: 1px; background: linear-gradient(to right, rgba(176,146,96,.75), rgba(200,160,100,.35)); }
-.connector-joint {
-  position: absolute; left: -3px; top: -3.5px; width: 6px; height: 6px;
-  border: 1px solid rgba(176,146,96,.8); background: var(--ivory);
-}
-
 /* ---------- quote ---------- */
 .quote {
   position: fixed; right: clamp(28px, 4.4vw, 110px); top: 50%; transform: translateY(-50%);
@@ -416,7 +407,7 @@ body.depart .pulse-ring, body.depart .halo { opacity: 0; transition: opacity .5s
 body.depart .orbit-system { transition: transform 1.3s cubic-bezier(.5,0,.25,1), opacity 1s ease .25s; transform: translate(-50%,-50%) scale(1.9); opacity: 0; }
 body.depart .hero-inner > *:not(.cta-wrap) { transition: opacity .5s ease; opacity: 0; }
 body.depart .site-header, body.depart .chapters, body.depart .quote,
-body.depart .connector, body.depart .pager, body.depart .scroll-hint { transition: opacity .55s ease; opacity: 0; pointer-events: none; }
+body.depart .pager, body.depart .scroll-hint { transition: opacity .55s ease; opacity: 0; pointer-events: none; }
 body.depart .landscape { opacity: .8; filter: brightness(1.14) saturate(1.05); transition: opacity .9s ease, filter .9s ease; }
 body.arrived .landscape { opacity: 0; transition: opacity 1.4s ease; }
 
@@ -604,7 +595,7 @@ body.arrived .ch-back { opacity: .65; transition: opacity 1.2s ease 2.8s; }
   .quote { display: none; }
 }
 @media (max-width: 980px) {
-  .chapters, .connector { display: none; }
+  .chapters { display: none; }
   :root { --orbit: min(90vmin, 760px); }
   .img-node { width: 50px; height: 50px; }
   .img-node.n-lg { width: 58px; height: 58px; }
@@ -1322,11 +1313,11 @@ body.ch4 .chapter4 { translate: 0 0; }
    because the hiding delay lives only on the covered-state rule. */
 body.arrived .orbit-anchor, body.arrived .hero,
 body.arrived .landscape, body.arrived .haze-a, body.arrived .haze-b,
-body.arrived .chapters, body.arrived .quote, body.arrived .connector,
+body.arrived .chapters, body.arrived .quote,
 body.arrived .pager, body.arrived .scroll-hint, body.arrived .products,
 body.overview-open .orbit-anchor, body.overview-open .hero,
 body.overview-open .landscape, body.overview-open .haze-a, body.overview-open .haze-b,
-body.overview-open .chapters, body.overview-open .quote, body.overview-open .connector,
+body.overview-open .chapters, body.overview-open .quote,
 body.overview-open .pager, body.overview-open .scroll-hint, body.overview-open .products {
   visibility: hidden; transition: visibility 0s linear 2.6s;
 }

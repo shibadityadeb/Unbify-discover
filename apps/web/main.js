@@ -46,30 +46,6 @@
     particleHost.appendChild(carrier);
   });
 
-  /* ---------- connector: active chapter -> orange node ---------- */
-  const connector = document.querySelector(".connector");
-  const activeLi = document.querySelector(".chapters li.active");
-  const activeNode = document.getElementById("activeNode");
-  function layoutConnector() {
-    if (!connector || !activeLi || !activeNode) return;
-    if (getComputedStyle(connector).display === "none") return;
-    const a = activeLi.getBoundingClientRect();
-    const n = activeNode.getBoundingClientRect();
-    const x1 = a.right + 18;
-    const y1 = a.top + a.height * 0.42;
-    const x2 = n.left + n.width / 2 - 10;
-    const y2 = n.top + n.height / 2;
-    const dx = x2 - x1, dy = y2 - y1;
-    connector.style.left = x1 + "px";
-    connector.style.top = y1 + "px";
-    connector.style.width = Math.hypot(dx, dy) + "px";
-    connector.style.transform = "rotate(" + Math.atan2(dy, dx) + "rad)";
-    connector.style.transformOrigin = "0 50%";
-  }
-  layoutConnector();
-  window.addEventListener("resize", layoutConnector);
-  setTimeout(layoutConnector, 600);
-
   /* ---------- parallax ---------- */
   /* intro layers */
   const introPlx = [
@@ -172,7 +148,6 @@
     setTimeout(() => {
       document.body.classList.remove("depart");
       departed = false;
-      layoutConnector();
     }, 150);
   }
   document.getElementById("ovvCue").addEventListener("click", enterChapterOne);
@@ -628,7 +603,6 @@
     setTimeout(() => {
       document.body.classList.remove("depart");
       departed = false;
-      layoutConnector();
     }, 900);
   });
 })();
