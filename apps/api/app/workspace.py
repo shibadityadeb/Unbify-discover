@@ -225,10 +225,7 @@ def available_actions(session: DiscoverSession) -> list[dict]:
          "hint": "Discovered from your capabilities, backed by live market evidence"},
         {"id": "trajectory", "label": "My AI trajectory",
          "hint": "Is what you already do gaining value in the AI economy?"},
-        {"id": "position", "label": "Analyze my current professional position", "hint": "Fit, friction, leverage, optionality"},
-        {"id": "next_move", "label": "My best next move", "hint": "One high-value step, this week"},
         {"id": "test_direction", "label": "Test a direction", "hint": "A small, low-risk experiment"},
-        {"id": "gaps", "label": "What am I missing?", "hint": "Skill and evidence gaps that matter"},
     ]
     from .professional import current_status
     if (current_status(session) or "").startswith("employed"):
@@ -341,48 +338,8 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
     resonant = (session.practical_context or {}).get("resonant_life")
     primary = next((l for l in lives if l["key"] == resonant), lives[0] if lives else None)
 
-    if action_id == "position":
-        from .professional import get_position, current_status
-        prof = get_position(session)
-        status = current_status(session) or "not yet shared"
-        # circumstances are not preferences: time, money and location describe the
-        # situation someone is in, so reading them as "your work fits best where
-        # scraps of time matter" is nonsense dressed as insight
-        from .actions import CIRCUMSTANCE_DIMS
-        tops = sorted(((d, v) for d, v in dims.items() if d not in CIRCUMSTANCE_DIMS),
-                      key=lambda kv: -abs(kv[1].get("estimate", 0)) * kv[1].get("confidence", 0))[:2]
-        friction = next((c for c in (session.contradictions or [])), None)
-        unknown = sorted(((d, v.get("confidence", 0)) for d, v in dims.items() if v.get("confidence", 0) < 0.3),
-                         key=lambda x: x[1])[:2]
-        # the extractor writes the string "None" when it finds no industry, and
-        # that was being printed verbatim: "employed, in AI automation (None)."
-        def _real(v):
-            return v if v and str(v).strip().lower() not in ("none", "null", "unknown") else None
-        domain, industry = _real(prof.get("domain")), _real(prof.get("industry"))
-        items = [
-            f"Current position — {status}" + (f", in {domain}" if domain else "") +
-            (f" ({industry})" if industry else "") + ".",
-        ]
-        if tops:
-            d, v = tops[0]
-            items.append(f"Alignment — your work fits best where {dim_phrase(d, v.get('estimate', 0))} matters; that pattern held across chapters.")
-        if friction:
-            items.append(f"Friction — the pull between {dim_phrase(friction['dim'], 1)} and {dim_phrase(friction['dim'], -1)} shapes what roles will wear on you.")
-        if prof.get("activities"):
-            items.append(f"Leverage — repeated exposure to {', '.join(prof['activities'][:3])} is compounding, whether or not your title says so.")
-        else:
-            items.append("Leverage — answer the professional questions and this section sharpens considerably.")
-        items.append("Transferability — your evidence spans more than one function, which creates more options than a single-track profile.")
-        items.append("Optionality — see 'Explore my possibilities' for the paths this position realistically opens.")
-        if unknown:
-            items.append(f"Still unknown — we have little evidence on {dim_phrase(unknown[0][0], 1)}; we'd rather ask than guess.")
-        return {"kind": "list", "headline": "Your professional position", "items": items,
-                "note": "Analysis, not a verdict — it updates as your evidence does."}
     if action_id in LIVE_ACTIONS:
         return live_analysis(db, session, action_id)
-    if action_id == "next_move" and primary:
-        from . import actions as _actions
-        return _actions.next_move(db, session, primary)
     if action_id == "test_direction" and primary:
         from . import explore as _explore
         plan = _explore.direction_test(db, session, primary)
@@ -390,9 +347,6 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
                 "title": f"One week toward {primary['name']}",
                 "plan": plan,
                 "note": "Small enough to be safe. Real enough to produce evidence."}
-    if action_id == "gaps":
-        from . import actions as _actions
-        return _actions.gaps(db, session, primary, dims)
     if action_id == "improve":
         tops = sorted(dims.items(), key=lambda kv: -abs(kv[1].get("estimate", 0)) * kv[1].get("confidence", 0))[:2]
         items = [f"Your {dim_phrase(d, v.get('estimate', 0))} is under-used where you are — name one place it could run freer."
@@ -426,10 +380,6 @@ NOT_YET = {
                        "An experiment has to test a specific direction, and none is "
                        "settled enough yet to be worth a week of your time.",
                        "Pick a direction on the map first, then this becomes concrete."),
-    "next_move": ("My best next move",
-                  "A next move is only useful if it points somewhere. We don't have a "
-                  "direction firm enough to aim at yet.",
-                  "A few more answers and this turns into one specific step."),
     "build": ("Build something",
               "We can't yet see which builder path fits you rather than any builder.",
               "The questions about time, money and risk are the ones that decide this."),
@@ -518,9 +468,8 @@ ACTION_PRIORS = {
     "whats_changing": {"value": 0.8, "effort": 0.15},
     "ai_leverage": {"value": 0.92, "effort": 0.1},
     "independent_paths": {"value": 0.7, "effort": 0.2},
-    "position": {"value": 0.8, "effort": 0.15},
-    "test_direction": {"value": 0.85, "effort": 0.3}, "next_move": {"value": 0.7, "effort": 0.15},
-    "gaps": {"value": 0.65, "effort": 0.1}, "build": {"value": 0.6, "effort": 0.35},
+    "test_direction": {"value": 0.85, "effort": 0.3},
+    "build": {"value": 0.6, "effort": 0.35},
     "improve": {"value": 0.6, "effort": 0.2}, "expertise_income": {"value": 0.65, "effort": 0.3},
     "compare": {"value": 0.55, "effort": 0.25},
 }
@@ -531,18 +480,12 @@ def rank_actions(db: Session, session: DiscoverSession, actions: list[dict]) -> 
     objs = db.query(MaterialObject).filter_by(session_id=session.id).all()
     has_directions = any(o.kind == "direction" for o in objs)
     testing = any(o.kind == "direction" and o.status in ("testing", "active") for o in objs)
-    open_gaps = len([o for o in objs if o.kind == "gap"])
-    clarity = profile_clarity(session)
     out = []
     for a in actions:
         prior = ACTION_PRIORS.get(a["id"], {"value": 0.5, "effort": 0.25})
         relevance = 1.0
         if a["id"] == "test_direction":
             relevance = 1.3 if (has_directions and not testing) else 0.6
-        if a["id"] == "gaps":
-            relevance = 1.0 + 0.06 * min(4, open_gaps)
-        if a["id"] == "position" and clarity in ("Early", "Developing"):
-            relevance = 1.15
         score = prior["value"] * relevance - prior["effort"]
         # launch scope: only the Opportunity Map is live for users right now;
         # every other tile ships visible but explicitly Coming soon — an

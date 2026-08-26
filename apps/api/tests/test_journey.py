@@ -57,7 +57,9 @@ def test_full_journey(client):
     ws = client.get(f"/v1/workspace/{sid}").json()
     assert ws["clarity"] in ("Early", "Developing", "Strong", "Very strong")
     action_ids = [a["id"] for a in ws["actions"]]
-    assert "opportunities" in action_ids and "next_move" in action_ids
+    assert "opportunities" in action_ids and "trajectory" in action_ids
+    for retired in ("explore", "position", "gaps", "next_move"):
+        assert retired not in action_ids, f"retired tile {retired} resurfaced"
     assert "explore" not in action_ids, "the retired Opportunity Map tile resurfaced"
     mp = client.get(f"/v1/workspace/{sid}/actions/opportunities").json()
     assert mp["kind"] == "intelligence"
@@ -142,7 +144,7 @@ def test_every_workspace_action_names_its_own_blocker():
     """
     from app import workspace
 
-    for action_id in ("compare", "test_direction", "next_move", "build"):
+    for action_id in ("compare", "test_direction", "build"):
         out = workspace._not_yet(action_id, lives=[{"key": "one"}])
         assert out["headline"] != "Not ready yet", f"{action_id} fell back to the generic message"
         assert out["title"], f"{action_id} did not say what is missing"
@@ -201,23 +203,6 @@ def test_actions_answer_with_this_persons_evidence_not_advice(client):
 
         income = workspace.action_content(db, session, "expertise_income")
         assert "55%" in " ".join(income["items"]), "must use the field's own independence rate"
-
-        gaps = workspace.action_content(db, session, "gaps")
-        lines = gaps["items"]
-        assert len(set(lines)) == len(lines), "gaps must not repeat one sentence"
-        for line in lines:
-            assert "a few Questions would sharpen this" not in line
-
-        # a constraint is not a preference
-        position = workspace.action_content(db, session, "position")
-        align = next((i for i in position["items"] if i.startswith("Alignment")), "")
-        assert "scraps of time" not in align, "circumstances must not be read as alignment"
-
-        # and the next step has to be an actual step
-        nxt = workspace.action_content(db, session, "next_move")
-        assert "two honest hours this week" not in " ".join(nxt["items"]), \
-            "the generic placeholder step must not survive"
-        assert nxt["title"] and len(nxt["title"]) <= 60, "a title is a name, not a paragraph"
     finally:
         db.rollback()
         db.close()
