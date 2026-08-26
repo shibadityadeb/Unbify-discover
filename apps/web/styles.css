@@ -102,8 +102,9 @@ body {
 .chapters li.active .num { color: var(--orange); font-weight: 500; }
 .chapters li.active .name { color: #4c443b; }
 
-/* connector from active chapter to orbit node */
-.connector { position: fixed; z-index: 29; height: 1px; pointer-events: none; opacity: 0; animation: fadeOnly 1.4s ease 3.8s both; }
+/* connector from active chapter to orbit node — beneath the orbit layer, so
+   a travelling node crossing its path passes over the line, never under it */
+.connector { position: fixed; z-index: 4; height: 1px; pointer-events: none; opacity: 0; animation: fadeOnly 1.4s ease 3.8s both; }
 .connector-line { position: absolute; left: 0; top: 0; right: 0; height: 1px; background: linear-gradient(to right, rgba(176,146,96,.75), rgba(200,160,100,.35)); }
 .connector-joint {
   position: absolute; left: -3px; top: -3.5px; width: 6px; height: 6px;
@@ -205,15 +206,17 @@ body {
 .intro-node { opacity: 0; animation: nodeIn 1s ease var(--d, 1.8s) forwards; }
 @keyframes nodeIn { from { opacity: 0; } to { opacity: 1; } }
 
-/* active chapter orange node — static on a ring */
+/* active chapter orange node — static on the inner r392 ring (radius .653),
+   a track no travelling image node rides, so nothing ever covers it */
 .active-node {
   position: absolute;
-  left: calc(50% - 50% * .872);
+  left: calc(50% - 50% * .651);
   top: calc(50% - 50% * .05);
   width: 13px; height: 13px; border-radius: 50%;
   background: var(--orange);
   box-shadow: 0 0 0 8px rgba(252,247,238,.9), 0 0 0 9px rgba(198,162,104,.55), 0 0 22px rgba(232,118,60,.5);
   pointer-events: none;
+  z-index: 1;
 }
 
 /* ---------- particles ---------- */
