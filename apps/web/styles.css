@@ -13,7 +13,10 @@
   --warm-grey-soft: #a3968a;
   --orange: #E8763C;
   --charcoal: #3c3733;
-  --orbit: min(122vmin, 96vw, 1160px);
+  /* sized so the outer ring and its travelling nodes always stay inside the
+     viewport: node centre rides at .479 x orbit from the centre point
+     (48.5vh from the top edge), so 90vmin keeps ring + node + caption on screen */
+  --orbit: min(90vmin, 94vw, 1100px);
   --serif: "Cormorant Garamond", "EB Garamond", Georgia, serif;
   --body-serif: "EB Garamond", Georgia, serif;
   --sans: "Jost", "Avenir Next", sans-serif;
@@ -140,9 +143,12 @@ body {
 
 .ring-g {
   transform-origin: 600px 600px;
+  will-change: transform;
 }
 .spin-cw { animation: rotCW var(--dur) linear infinite; }
 .spin-ccw { animation: rotCCW var(--dur) linear infinite; }
+/* rotation stays on the compositor, never re-laid-out mid-frame */
+.spin, .upright, .p-spin { will-change: transform; }
 @keyframes rotCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes rotCCW { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
 
@@ -596,7 +602,7 @@ body.arrived .ch-back { opacity: .65; transition: opacity 1.2s ease 2.8s; }
 }
 @media (max-width: 980px) {
   .chapters, .connector { display: none; }
-  :root { --orbit: min(150vmin, 900px); }
+  :root { --orbit: min(90vmin, 760px); }
   .img-node { width: 50px; height: 50px; }
   .img-node.n-lg { width: 58px; height: 58px; }
 }
@@ -629,7 +635,7 @@ body.arrived .ch-back { opacity: .65; transition: opacity 1.2s ease 2.8s; }
   .scroll-hint { display: none; }
   .site-header { padding: 22px 30px; }
   .brand-img { height: 40px; }
-  :root { --orbit: min(150vmin, 1160px); }
+  :root { --orbit: min(90vmin, 1100px); }
 }
 
 @media (max-height: 700px) {
