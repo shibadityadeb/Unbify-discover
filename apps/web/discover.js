@@ -1116,6 +1116,12 @@
       body.appendChild(wrap);
       return;
     }
+    if (d.kind === "trajectory") {
+      renderTrajectory(wrap, d);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
     if (d.kind === "live_map") {
       const sub = document.createElement("p");
       sub.className = "dx-support";
@@ -1430,6 +1436,116 @@
       row.appendChild(b);
     });
     return row;
+  }
+
+  /* ---- My AI Trajectory: where the leverage could take you ---- */
+
+  const _STAGE_TAG = { now: "NOW", next: "NEXT", emerging: "EMERGING", beyond: "BEYOND" };
+  const _CERTAINTY_LABEL = {
+    grounded: "grounded in your evidence", likely: "likely",
+    possible: "possible", uncertain: "possible, but still uncertain",
+  };
+
+  function renderTrajectory(wrap, d) {
+    const sub = document.createElement("p");
+    sub.className = "dx-support";
+    sub.textContent = d.supportingText || "";
+    wrap.appendChild(sub);
+
+    const head = document.createElement("div");
+    head.className = "ws-ait-head";
+    head.innerHTML = `
+      <p class="ws-ait-type">${esc((d.type || {}).label || "")}</p>
+      <p class="ws-ait-type-why">${esc((d.type || {}).basis || "")}</p>
+      ${d.evidenceThin ? `<p class="ws-ait-thin">We're working from thin evidence —
+        answering the professional questions makes this trajectory much sharper.</p>` : ""}`;
+    wrap.appendChild(head);
+
+    const path = document.createElement("div");
+    path.className = "ws-ait-path";
+    const todayEl = document.createElement("div");
+    todayEl.className = "ws-ait-stage ws-ait-today";
+    todayEl.innerHTML = `<p class="ws-ait-tag">Today</p>
+      <p class="ws-ait-line">${esc((d.today || {}).line || "")}</p>`;
+    path.appendChild(todayEl);
+
+    (d.stages || []).forEach(s => {
+      const emphasized = (d.emphasis || []).includes(s.key);
+      const el = document.createElement("div");
+      el.className = "ws-ait-stage" + (emphasized ? " emphasized" : "");
+      const chips = (s.whatBecomesPossible || []).map(x =>
+        `<span class="ws-ait-chip">${esc(x)}</span>`).join("");
+      el.innerHTML = `
+        <span class="ws-ait-drop">↓</span>
+        <p class="ws-ait-tag">${esc(_STAGE_TAG[s.key] || s.key)} <em>${esc(s.title)}</em>
+          <span class="ws-ait-cert ${esc(s.certainty.level)}">${esc(_CERTAINTY_LABEL[s.certainty.level] || s.certainty.level)}</span></p>
+        <p class="ws-ait-line">${esc(s.line || "")}</p>
+        ${chips ? `<div class="ws-ait-chips">${chips}</div>` : ""}
+        <button class="ws-ait-more" type="button">Details</button>
+        <div class="ws-ait-detail" hidden>
+          ${(s.whatChanges || []).length ? `<p class="ws-ait-k">What changes</p>
+            <ul>${s.whatChanges.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+          ${caps(s.capabilities)}
+          ${(s.evidence || []).length ? `<p class="ws-ait-k">Why this</p>
+            <p class="ws-ait-evidence">${s.evidence.map(esc).join(" · ")}</p>` : ""}
+          <p class="ws-ait-cert-basis">${esc(s.certainty.basis)}</p>
+          ${s.modeLabel ? `<p class="ws-ait-mode">${esc(s.modeLabel)}</p>` : ""}
+          ${s.route ? `<p class="ws-alf-route">${esc(s.route.need)}
+            <button class="dx-pill ws-alf-route-go" data-product="${esc(s.route.product)}">${esc(s.route.invite)} →</button></p>` : ""}
+          ${s.nextStep ? `<p class="ws-ait-k">A small step</p>
+            <p class="ws-alf-exp">${esc(s.nextStep)}</p>` : ""}
+        </div>`;
+      const more = el.querySelector(".ws-ait-more");
+      more.addEventListener("click", () => {
+        el.querySelector(".ws-ait-detail").hidden = false;
+        more.remove();
+      });
+      const go = el.querySelector(".ws-alf-route-go");
+      if (go) go.addEventListener("click", () => {
+        go.classList.add("picked");
+        fetch(`/v1/my-unbify/${sessionId}/activate`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product: go.dataset.product, action: "explored" }),
+        }).catch(() => {});
+      });
+      path.appendChild(el);
+    });
+    wrap.appendChild(path);
+
+    function caps(c) {
+      if (!c) return "";
+      const row = (label, items) => (items || []).length
+        ? `<p class="ws-ait-cap"><em>${label}</em> ${items.map(esc).join(", ")}</p>` : "";
+      return row("Already have:", c.alreadyHave) + row("Developing:", c.developing) +
+        row("Missing:", c.missing) +
+        (c.newCapability ? `<p class="ws-ait-cap"><em>New capability:</em> ${esc(c.newCapability)}</p>` : "");
+    }
+
+    if (d.realization) {
+      const r = document.createElement("p");
+      r.className = "ws-ait-realization";
+      r.textContent = d.realization;
+      wrap.appendChild(r);
+    }
+    if (d.nextMove) {
+      const nm = document.createElement("div");
+      nm.className = "ws-ait-nextmove";
+      nm.innerHTML = `<p class="ws-ait-k">Your next move</p>
+        <p class="ws-alf-exp">${esc(d.nextMove.step)}</p>
+        <p class="ws-ait-nextmove-why">${esc(d.nextMove.why)}</p>
+        <button class="dx-pill ws-ait-trying" type="button">I'm trying this</button>`;
+      nm.querySelector(".ws-ait-trying").addEventListener("click", (e) => {
+        e.target.classList.add("picked");
+        e.target.textContent = "Noted — it's yours now";
+        intelApi("/intelligence/feedback",
+                 { subjectKind: "trajectory", subjectKey: "next_move",
+                   answer: "TRYING" }).catch(() => {});
+      });
+      wrap.appendChild(nm);
+    }
+    wrap.appendChild(feedbackRow("trajectory", "trajectory:" + ((d.type || {}).kind || ""),
+      "Does this trajectory feel like yours?",
+      [["HELPED", "This helps"], ["TRYING", "I'm on it"], ["NOT_FOR_ME", "Not my path"]]));
   }
 
   /* ---- the AI Leverage Field: what AI unlocks for you ---- */

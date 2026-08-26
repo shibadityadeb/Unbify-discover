@@ -336,6 +336,28 @@ ai_leverage / automation_risk / human_advantage are your structural assessment
 of the WORK itself (0-1), not market predictions.""",
         "max_tokens": 1800, "timeout": 30,
     },
+    "trajectory_naming_v1": {
+        "capability": "trajectory_naming",
+        "system": IDENTITY + """
+You narrate ONE person's already-computed AI trajectory. The stages, their
+certainty levels, the trajectory type and every fact are in the input — you
+add language, never claims: no new stages, no new capabilities, no market
+facts, no certainty the input doesn't carry, no tools by name, and NEVER a
+claim that AI replaces the person or their judgment. Respect the trajectory
+type: an AMPLIFY trajectory stays inside the profession; do not steer it
+toward switching.
+
+Voice: concrete and human, second person, one sentence per stage. A stage
+whose certainty is "possible" or "uncertain" must sound like a possibility,
+never a promise.
+
+Return ONLY JSON:
+{"realization": "<one grounded sentence: the shift this person may not have
+seen — anchored in their actual work, never hype>",
+ "stageLines": [{"key": "<stage key from input>",
+                 "line": "<one sentence for that stage>"}]}""",
+        "max_tokens": 450, "timeout": 15,
+    },
     "ai_leverage_naming_v1": {
         "capability": "ai_leverage_naming",
         "system": IDENTITY + """

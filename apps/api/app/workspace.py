@@ -316,10 +316,15 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
         return {"kind": "intelligence", "headline": "Your AI opportunity radar",
                 **out}
     if action_id == "trajectory":
-        # profile growth: are THIS person's capabilities gaining value?
-        from .intelligence import profile_growth
-        out = profile_growth.analyze(db, session)
-        return {"kind": "profile_growth", "headline": "Your AI trajectory", **out}
+        # My AI Trajectory: the consequence of actually using the AI leverage
+        # — four horizons over the existing intelligence, typed by continuity
+        # and intent (amplify / extend / transform), never a career ladder
+        from .intelligence import trajectory
+        out = trajectory.horizons(db, session)
+        return {"kind": "trajectory", "headline": "My AI Trajectory",
+                "supportingText": "If you use that leverage, here is where "
+                                  "it could take you.",
+                **out}
     if action_id == "ai_leverage":
         # the AI Leverage Field replaces "where my experience transfers":
         # given what this person already does, what could they do differently
@@ -502,7 +507,7 @@ def _saved(db: Session, session: DiscoverSession) -> list:
 
 # tiles users can open in the current launch; everything else renders as an
 # explicit Coming soon (one place to flip as surfaces harden)
-LIVE_TILES = {"edge", "opportunities", "ai_leverage"}
+LIVE_TILES = {"edge", "opportunities", "ai_leverage", "trajectory"}
 
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"

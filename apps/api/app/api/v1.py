@@ -226,7 +226,7 @@ def share_edge(session_id: str, db: Session = Depends(get_db)):
 
 
 class ArtifactFeedback(BaseModel):
-    subjectKind: str = Field(pattern="^(edge|recommendation|ai_leverage)$")
+    subjectKind: str = Field(pattern="^(edge|recommendation|ai_leverage|trajectory)$")
     subjectKey: str = Field(max_length=200)
     answer: str = Field(max_length=20)
     note: str | None = Field(default=None, max_length=500)
@@ -240,6 +240,9 @@ _FEEDBACK_ANSWERS = {
     "recommendation": {"DEFINITELY", "MAYBE", "NOT_REALLY", "NO"},
     "ai_leverage": {"INTERESTING", "MAYBE", "NOT_FOR_ME", "ALREADY_DOING",
                     "WANT_THIS"},
+    # the trajectory's outcome loop (§16): tried a step, it helped, or it's
+    # not this person's path — instrumented as evidence, never engagement
+    "trajectory": {"TRYING", "HELPED", "NOT_FOR_ME"},
 }
 
 
@@ -284,6 +287,22 @@ def my_unbify_routes(session_id: str, db: Session = Depends(get_db)):
     emit(db, session_id, "myunbify.routes",
          {"primary": [r["product"] for r in out["primary"]],
           "needsClarification": out["needsClarification"]})
+    db.commit()
+    return out
+
+
+@router.get("/my-unbify/{session_id}/trajectory")
+def my_unbify_trajectory(session_id: str, db: Session = Depends(get_db)):
+    """My AI Trajectory: where the person's AI leverage could take them —
+    four horizons over the existing intelligence, typed by continuity and
+    intent. The engine decides the trajectory; the LLM only narrates."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "the trajectory opens after the story completes")
+    from ..intelligence import trajectory
+    out = trajectory.horizons(db, session)
+    emit(db, session_id, "trajectory.viewed",
+         {"type": out["type"]["kind"], "evidenceThin": out["evidenceThin"]})
     db.commit()
     return out
 

@@ -42,9 +42,10 @@ def test_launch_scope_live_tiles():
 
     s = _session("employed_good")
     ranked = rank_actions(_DB(), s, available_actions(s))
-    assert LIVE_TILES == {"edge", "opportunities", "ai_leverage"}
+    assert LIVE_TILES == {"edge", "opportunities", "ai_leverage", "trajectory"}
     live = [a for a in ranked if not a["comingSoon"]]
-    assert {a["id"] for a in live} == {"edge", "opportunities", "ai_leverage"}
+    assert {a["id"] for a in live} == {"edge", "opportunities", "ai_leverage",
+                                       "trajectory"}
     assert all(not a["comingSoon"] for a in ranked[:len(live)]), \
         "the live tiles lead the list"
     for a in ranked[len(live):]:
