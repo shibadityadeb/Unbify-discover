@@ -249,7 +249,8 @@ def available_actions(session: DiscoverSession) -> list[dict]:
 # actions whose value depends on CURRENT world evidence go through the
 # real-time pipeline: freshness check → targeted refresh if needed → rerank
 LIVE_ACTIONS = {
-    "whats_changing": ("whats_changing", "What's changing in your field"),
+    # "whats_changing" left this set: it is served by the Field Intelligence
+    # engine (intelligence/field_intel.py) — see action_content
     "active_now": ("active_now", "What the market is rewarding right now"),
     # "transfer" left this set: it now serves the ranked long list directly
     # (fast, batched, no blocking refresh) — see action_content
@@ -332,6 +333,17 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
         return {"kind": "ai_leverage", "headline": "What AI unlocks for you",
                 "supportingText": "See how your experience could work "
                                   "differently with AI.",
+                **out}
+    if action_id == "whats_changing":
+        # Field Intelligence: what is changing in the professional world this
+        # person operates in — every claim source-backed, every trend
+        # baselined, relevance computed against their own profile
+        from .intelligence import field_intel
+        out = field_intel.brief(db, session)
+        return {"kind": "field_intel",
+                "headline": "What's changing in your field",
+                "supportingText": "Current evidence, checked now — nothing "
+                                  "here is claimed without a source.",
                 **out}
     lives = _latest_lives(db, session)
     dims = session.dimensions or {}
@@ -457,7 +469,8 @@ def _saved(db: Session, session: DiscoverSession) -> list:
 
 # tiles users can open in the current launch; everything else renders as an
 # explicit Coming soon (one place to flip as surfaces harden)
-LIVE_TILES = {"edge", "opportunities", "ai_leverage", "trajectory"}
+LIVE_TILES = {"edge", "opportunities", "ai_leverage", "trajectory",
+              "whats_changing"}
 
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"

@@ -336,6 +336,26 @@ ai_leverage / automation_risk / human_advantage are your structural assessment
 of the WORK itself (0-1), not market predictions.""",
         "max_tokens": 1800, "timeout": 30,
     },
+    "field_brief_v1": {
+        "capability": "field_brief",
+        "system": IDENTITY + """
+You phrase an already-computed field-intelligence brief for ONE person. Every
+signal in the input was verified elsewhere and carries its claim, direction,
+window and relevance facts — you make the evidence readable, you never
+manufacture it: no new numbers, no new sources, no new trends, no direction
+the input doesn't carry, no certainty beyond the claim. Every number you
+write must already appear in that signal's claim — output containing any
+other number is discarded by the caller.
+
+Voice: concrete, second person, one short sentence each.
+
+Return ONLY JSON:
+{"signals": [{"id": "<id from input>",
+              "whatChanged": "<one sentence restating the claim readably>",
+              "whyYou": "<one sentence from the relevanceFacts given — never
+a reason the input doesn't carry>"}]}""",
+        "max_tokens": 500, "timeout": 15,
+    },
     "trajectory_naming_v1": {
         "capability": "trajectory_naming",
         "system": IDENTITY + """

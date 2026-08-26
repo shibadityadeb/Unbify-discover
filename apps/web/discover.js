@@ -1122,6 +1122,12 @@
       body.appendChild(wrap);
       return;
     }
+    if (d.kind === "field_intel") {
+      renderFieldIntel(wrap, d);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
     if (d.kind === "live_map") {
       const sub = document.createElement("p");
       sub.className = "dx-support";
@@ -1436,6 +1442,88 @@
       row.appendChild(b);
     });
     return row;
+  }
+
+  /* ---- Field Intelligence: what's changing in your field ---- */
+
+  function renderFieldIntel(wrap, d) {
+    const sub = document.createElement("p");
+    sub.className = "dx-support";
+    sub.textContent = d.supportingText || "";
+    wrap.appendChild(sub);
+
+    const meta = document.createElement("p");
+    meta.className = "ws-fi-meta";
+    const checked = d.lastCheckedAt ? new Date(d.lastCheckedAt) : null;
+    const mins = checked ? Math.max(0, Math.round((Date.now() - checked.getTime()) / 60000)) : null;
+    meta.textContent =
+      (d.status === "refreshing" ? "Refreshing evidence · " : "") +
+      (mins === null ? "" : mins < 60 ? `Checked ${mins} min ago` :
+        `Checked ${Math.round(mins / 60)}h ago`);
+    wrap.appendChild(meta);
+
+    if (d.insufficient) {
+      const p = document.createElement("p");
+      p.className = "ws-fi-insufficient";
+      p.textContent = d.insufficientNote || "Evidence is insufficient.";
+      wrap.appendChild(p);
+      return;
+    }
+
+    const head = document.createElement("p");
+    head.className = "ws-fi-head";
+    head.textContent = `${d.signals.length} signal${d.signals.length > 1 ? "s" : ""} worth your attention.`;
+    wrap.appendChild(head);
+
+    d.signals.forEach((s, i) => {
+      const card = document.createElement("div");
+      card.className = "ws-fi-card";
+      const srcLine = (s.sources || []).map(x =>
+        `${x.name}${x.tier === 1 ? " · official" : ""}`).join(" · ");
+      card.innerHTML = `
+        <p class="ws-fi-n">0${i + 1} <span class="ws-fi-type">${esc(s.type.toLowerCase().replace(/_/g, " "))}</span>
+          ${s.status === "contested" ? `<span class="ws-fi-contested">evidence is mixed</span>` : ""}
+          <span class="ws-fi-fresh ${esc(s.freshness)}">${esc(s.freshness)}</span></p>
+        <p class="ws-fi-claim">${esc(s.whatChanged)}</p>
+        <p class="ws-fi-why"><em>Why you may care</em> ${esc(s.whyYou)}</p>
+        <p class="ws-fi-evline">Evidence: ${esc(srcLine)}${s.observedAt ? ` • observed ${esc(s.observedAt.slice(0, 10))}` : ""}${s.window ? ` • ${esc(s.window)}` : ""} • ${esc(s.confidenceLabel)}</p>
+        <div class="ws-fi-acts">
+          ${s.actions.watch ? `<button class="dx-pill ws-fi-act" data-k="watch">Watch</button>` : ""}
+          ${s.actions.understand ? `<button class="dx-pill ws-fi-act" data-k="understand">Understand</button>` : ""}
+          ${s.actions.act ? `<button class="dx-pill ws-fi-act" data-k="act">Act</button>` : ""}
+          <button class="dx-pill ws-fi-src-btn">Source</button>
+        </div>
+        <p class="ws-fi-act-out" hidden></p>
+        <div class="ws-fi-src" hidden>
+          ${(s.sources || []).map(x => `<p class="ws-fi-src-row">${esc(x.name)} — ${esc(x.type || "unknown")} (tier ${esc(String(x.tier))})${x.publishedAt ? ` · ${esc(String(x.publishedAt).slice(0, 10))}` : ""}${x.url ? ` · <a href="${esc(x.url)}" target="_blank" rel="noopener">open source</a>` : ""}</p>`).join("")}
+          ${s.baseline && typeof s.baseline.previous === "number" ? `<p class="ws-fi-src-row">Baseline: ${esc(String(s.baseline.previous))} → ${esc(String(s.baseline.current))}${s.window ? ` over ${esc(s.window)}` : ""}</p>` : ""}
+          ${(s.conflicts || []).length ? `<p class="ws-fi-src-row">Disagreeing source classes: ${s.conflicts.map(c => esc(`${c.classA} ${c.valueA} vs ${c.classB} ${c.valueB}`)).join("; ")}</p>` : ""}
+        </div>
+        ${s.route ? `<p class="ws-alf-route">${esc(s.route.need)}
+          <button class="dx-pill ws-alf-route-go" data-product="${esc(s.route.product)}">${esc(s.route.invite)} →</button></p>` : ""}`;
+      const out = card.querySelector(".ws-fi-act-out");
+      card.querySelectorAll(".ws-fi-act").forEach(b => b.addEventListener("click", () => {
+        out.hidden = false;
+        out.textContent = s.actions[b.dataset.k] || "";
+      }));
+      card.querySelector(".ws-fi-src-btn").addEventListener("click", (e) => {
+        card.querySelector(".ws-fi-src").hidden = false;
+        e.target.remove();
+      });
+      const go = card.querySelector(".ws-alf-route-go");
+      if (go) go.addEventListener("click", () => {
+        go.classList.add("picked");
+        fetch(`/v1/my-unbify/${sessionId}/activate`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product: go.dataset.product, action: "explored" }),
+        }).catch(() => {});
+      });
+      card.appendChild(feedbackRow("field_signal", s.id, "Was this worth knowing?",
+        [["USEFUL", "Useful"], ["NOT_RELEVANT", "Not relevant"],
+         ["KNEW_IT", "Already knew"], ["TELL_ME_MORE", "Tell me more"],
+         ["CHANGES_SOMETHING", "This changes something"]]));
+      wrap.appendChild(card);
+    });
   }
 
   /* ---- My AI Trajectory: where the leverage could take you ---- */
