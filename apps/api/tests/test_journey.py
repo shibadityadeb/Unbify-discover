@@ -144,7 +144,7 @@ def test_every_workspace_action_names_its_own_blocker():
     """
     from app import workspace
 
-    for action_id in ("compare", "test_direction", "build"):
+    for action_id in ("compare", "ai_leverage"):
         out = workspace._not_yet(action_id, lives=[{"key": "one"}])
         assert out["headline"] != "Not ready yet", f"{action_id} fell back to the generic message"
         assert out["title"], f"{action_id} did not say what is missing"
@@ -200,9 +200,6 @@ def test_actions_answer_with_this_persons_evidence_not_advice(client):
             "a person with builder evidence gets build/earn leverage"
         for m in moves:
             assert m["evidence"], "every move cites the evidence it stands on"
-
-        income = workspace.action_content(db, session, "expertise_income")
-        assert "55%" in " ".join(income["items"]), "must use the field's own independence rate"
     finally:
         db.rollback()
         db.close()

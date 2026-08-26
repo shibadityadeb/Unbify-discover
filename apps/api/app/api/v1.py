@@ -226,7 +226,7 @@ def share_edge(session_id: str, db: Session = Depends(get_db)):
 
 
 class ArtifactFeedback(BaseModel):
-    subjectKind: str = Field(pattern="^(edge|recommendation|ai_leverage|trajectory)$")
+    subjectKind: str = Field(pattern="^(edge|recommendation|ai_leverage|trajectory|field_signal)$")
     subjectKey: str = Field(max_length=200)
     answer: str = Field(max_length=20)
     note: str | None = Field(default=None, max_length=500)
@@ -243,6 +243,10 @@ _FEEDBACK_ANSWERS = {
     # the trajectory's outcome loop (§16): tried a step, it helped, or it's
     # not this person's path — instrumented as evidence, never engagement
     "trajectory": {"TRYING", "HELPED", "NOT_FOR_ME"},
+    # field-signal reads become relevance/novelty/usefulness evidence and
+    # reshape future signal prioritization
+    "field_signal": {"USEFUL", "NOT_RELEVANT", "KNEW_IT", "TELL_ME_MORE",
+                     "CHANGES_SOMETHING"},
 }
 
 
@@ -287,6 +291,23 @@ def my_unbify_routes(session_id: str, db: Session = Depends(get_db)):
     emit(db, session_id, "myunbify.routes",
          {"primary": [r["product"] for r in out["primary"]],
           "needsClarification": out["needsClarification"]})
+    db.commit()
+    return out
+
+
+@router.get("/my-unbify/{session_id}/field")
+def my_unbify_field(session_id: str, db: Session = Depends(get_db)):
+    """Field Intelligence: what is changing in this person's professional
+    world — every claim source-backed, every trend baselined, relevance
+    computed from their own profile. The LLM only phrases."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "field intelligence opens after the story completes")
+    from ..intelligence import field_intel
+    out = field_intel.brief(db, session)
+    emit(db, session_id, "field_intel.viewed",
+         {"signals": len(out["signals"]), "status": out["status"],
+          "insufficient": out["insufficient"]})
     db.commit()
     return out
 

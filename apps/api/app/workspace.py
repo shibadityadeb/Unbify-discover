@@ -225,15 +225,10 @@ def available_actions(session: DiscoverSession) -> list[dict]:
          "hint": "Discovered from your capabilities, backed by live market evidence"},
         {"id": "trajectory", "label": "My AI trajectory",
          "hint": "Is what you already do gaining value in the AI economy?"},
-        {"id": "test_direction", "label": "Test a direction", "hint": "A small, low-risk experiment"},
     ]
     from .professional import current_status
     if (current_status(session) or "").startswith("employed"):
         actions.append({"id": "improve", "label": "Improve where I am", "hint": "Leverage without leaving"})
-    if est("domain_expertise") > 0.15:
-        actions.append({"id": "expertise_income", "label": "Turn my expertise into income", "hint": "Consulting and service leverage"})
-    if est("implementation_affinity") > 0.15 or est("originality") > 0.2:
-        actions.append({"id": "build", "label": "Build something", "hint": "Builder-path possibilities"})
     actions.append({"id": "whats_changing", "label": "See what's changing in my field",
                     "hint": "Current evidence, checked now"})
     actions.append({"id": "ai_leverage", "label": "What AI unlocks for you",
@@ -249,7 +244,8 @@ def available_actions(session: DiscoverSession) -> list[dict]:
 # actions whose value depends on CURRENT world evidence go through the
 # real-time pipeline: freshness check → targeted refresh if needed → rerank
 LIVE_ACTIONS = {
-    "whats_changing": ("whats_changing", "What's changing in your field"),
+    # "whats_changing" left this set: it is served by the Field Intelligence
+    # engine (intelligence/field_intel.py) — see action_content
     "active_now": ("active_now", "What the market is rewarding right now"),
     # "transfer" left this set: it now serves the ranked long list directly
     # (fast, batched, no blocking refresh) — see action_content
@@ -333,6 +329,17 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
                 "supportingText": "See how your experience could work "
                                   "differently with AI.",
                 **out}
+    if action_id == "whats_changing":
+        # Field Intelligence: what is changing in the professional world this
+        # person operates in — every claim source-backed, every trend
+        # baselined, relevance computed against their own profile
+        from .intelligence import field_intel
+        out = field_intel.brief(db, session)
+        return {"kind": "field_intel",
+                "headline": "What's changing in your field",
+                "supportingText": "Current evidence, checked now — nothing "
+                                  "here is claimed without a source.",
+                **out}
     lives = _latest_lives(db, session)
     dims = session.dimensions or {}
     resonant = (session.practical_context or {}).get("resonant_life")
@@ -340,13 +347,6 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
 
     if action_id in LIVE_ACTIONS:
         return live_analysis(db, session, action_id)
-    if action_id == "test_direction" and primary:
-        from . import explore as _explore
-        plan = _explore.direction_test(db, session, primary)
-        return {"kind": "plan", "headline": "Test a direction",
-                "title": f"One week toward {primary['name']}",
-                "plan": plan,
-                "note": "Small enough to be safe. Real enough to produce evidence."}
     if action_id == "improve":
         tops = sorted(dims.items(), key=lambda kv: -abs(kv[1].get("estimate", 0)) * kv[1].get("confidence", 0))[:2]
         items = [f"Your {dim_phrase(d, v.get('estimate', 0))} is under-used where you are — name one place it could run freer."
@@ -354,12 +354,6 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
         items.append("Fix one broken process end-to-end without being asked. Quiet leverage compounds.")
         return {"kind": "list", "headline": "Improve where I am", "items": items,
                 "note": "Position often beats motion."}
-    if action_id == "expertise_income":
-        from . import actions as _actions
-        return _actions.expertise_income(db, session, lives)
-    if action_id == "build":
-        from . import actions as _actions
-        return _actions.build_something(db, session, lives)
     if action_id == "compare" and len(lives) >= 2:
         return {"kind": "compare", "headline": "Compare paths",
                 "a": lives[0], "b": lives[1],
@@ -376,13 +370,6 @@ NOT_YET = {
                 "have {n} so far.",
                 "Answering a few more questions widens the map — the second direction is "
                 "what makes a comparison mean anything."),
-    "test_direction": ("Test a direction",
-                       "An experiment has to test a specific direction, and none is "
-                       "settled enough yet to be worth a week of your time.",
-                       "Pick a direction on the map first, then this becomes concrete."),
-    "build": ("Build something",
-              "We can't yet see which builder path fits you rather than any builder.",
-              "The questions about time, money and risk are the ones that decide this."),
     "ai_leverage": ("What AI unlocks for you",
                     "The field is built from what you actually do, and we don't "
                     "hold enough of that evidence yet.",
@@ -457,7 +444,8 @@ def _saved(db: Session, session: DiscoverSession) -> list:
 
 # tiles users can open in the current launch; everything else renders as an
 # explicit Coming soon (one place to flip as surfaces harden)
-LIVE_TILES = {"edge", "opportunities", "ai_leverage", "trajectory"}
+LIVE_TILES = {"edge", "opportunities", "ai_leverage", "trajectory",
+              "whats_changing"}
 
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"
@@ -468,24 +456,16 @@ ACTION_PRIORS = {
     "whats_changing": {"value": 0.8, "effort": 0.15},
     "ai_leverage": {"value": 0.92, "effort": 0.1},
     "independent_paths": {"value": 0.7, "effort": 0.2},
-    "test_direction": {"value": 0.85, "effort": 0.3},
-    "build": {"value": 0.6, "effort": 0.35},
-    "improve": {"value": 0.6, "effort": 0.2}, "expertise_income": {"value": 0.65, "effort": 0.3},
+    "improve": {"value": 0.6, "effort": 0.2},
     "compare": {"value": 0.55, "effort": 0.25},
 }
 
 
 def rank_actions(db: Session, session: DiscoverSession, actions: list[dict]) -> list[dict]:
-    from .models import MaterialObject
-    objs = db.query(MaterialObject).filter_by(session_id=session.id).all()
-    has_directions = any(o.kind == "direction" for o in objs)
-    testing = any(o.kind == "direction" and o.status in ("testing", "active") for o in objs)
     out = []
     for a in actions:
         prior = ACTION_PRIORS.get(a["id"], {"value": 0.5, "effort": 0.25})
         relevance = 1.0
-        if a["id"] == "test_direction":
-            relevance = 1.3 if (has_directions and not testing) else 0.6
         score = prior["value"] * relevance - prior["effort"]
         # launch scope: only the Opportunity Map is live for users right now;
         # every other tile ships visible but explicitly Coming soon — an
