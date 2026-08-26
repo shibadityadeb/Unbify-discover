@@ -122,8 +122,10 @@
   cta.addEventListener("pointerleave", () => document.body.classList.remove("cta-hover"));
 
   /* ---------- cinematic departure ---------- */
+  /* The journey pauses on the overview — the four sages and their chapters —
+     before Chapter I. Direct navigation (menu, journey map) skips it. */
   let cueTimer = null;
-  cta.addEventListener("click", () => {
+  function departIntro(showOverview) {
     if (departed || transitioning) return;
     departed = true;
     transitioning = true;
@@ -135,13 +137,46 @@
       document.body.classList.remove("pre-depart");
       document.body.classList.add("depart");
     }, 480);
-    /* step 3-5: light takes over, the circle becomes the person */
+    /* step 3-5: light takes over — the overview (or Chapter I) opens inside it */
     setTimeout(() => {
-      document.body.classList.add("arrived");
-      cueTimer = setTimeout(() => document.body.classList.add("cue"), 2800);
+      if (showOverview) {
+        document.body.classList.add("overview-open");
+      } else {
+        document.body.classList.add("arrived");
+        cueTimer = setTimeout(() => document.body.classList.add("cue"), 2800);
+      }
     }, 1700);
     setTimeout(() => { transitioning = false; }, 3200);
-  });
+  }
+  cta.addEventListener("click", () => departIntro(true));
+
+  /* ---------- overview -> Chapter I ---------- */
+  function enterChapterOne() {
+    if (transitioning) return;
+    transitioning = true;
+    document.body.classList.add("ovv-leave");
+    setTimeout(() => {
+      document.body.classList.add("arrived");
+      clearTimeout(cueTimer);
+      cueTimer = setTimeout(() => document.body.classList.add("cue"), 2800);
+    }, 650);
+    setTimeout(() => {
+      document.body.classList.remove("overview-open", "ovv-leave");
+      transitioning = false;
+    }, 1900);
+  }
+  /* overview -> back to the beginning */
+  function ovvReturn() {
+    if (transitioning) return;
+    document.body.classList.remove("overview-open", "ovv-leave");
+    setTimeout(() => {
+      document.body.classList.remove("depart");
+      departed = false;
+      layoutConnector();
+    }, 150);
+  }
+  document.getElementById("ovvCue").addEventListener("click", enterChapterOne);
+  document.getElementById("ovvBack").addEventListener("click", ovvReturn);
 
 
   /* ---------- pre-decode all chapter artwork (prevents first-reveal stall) ---------- */
@@ -276,7 +311,8 @@
       if (dest === "chapter") {
         leaveCh4(); leaveCh3(); leaveCh2();
         document.body.classList.remove("scene-open", "enter-scene");
-        if (!document.body.classList.contains("arrived") && !departed) setTimeout(() => cta.click(), 350);
+        if (document.body.classList.contains("overview-open")) setTimeout(enterChapterOne, 350);
+        else if (!document.body.classList.contains("arrived") && !departed) setTimeout(() => departIntro(false), 350);
       } else if (dest === "chapter2") {
         leaveCh4(); leaveCh3();
         setTimeout(gotoCh2, 300);
@@ -288,6 +324,7 @@
       } else if (dest === "intro") {
         leaveCh4(); leaveCh3(); leaveCh2();
         if (document.body.classList.contains("arrived")) setTimeout(() => document.getElementById("chBack").click(), 350);
+        else if (document.body.classList.contains("overview-open")) setTimeout(ovvReturn, 350);
       }
     });
   });
@@ -530,6 +567,11 @@
     if (stackedFlow.matches && !departed) return;
     if (b.contains("scene4-open") || b.contains("dx-open") || transitioning || overlayOpen()) return;
     if (window.UnbifyBusy && window.UnbifyBusy.active()) return;   // a wait is already exclusive
+    /* a scrollable overview is still being read — the gesture scrolls, not advances */
+    if (b.contains("overview-open")) {
+      const ovv = document.getElementById("overview");
+      if (ovv && ovv.scrollHeight - ovv.scrollTop - ovv.clientHeight > 40) return;
+    }
     lastAdvance = now;
     if (b.contains("ch4")) {
       enterTransformation();
@@ -539,6 +581,8 @@
       enterReflection();
     } else if (b.contains("arrived")) {
       enterScene();
+    } else if (b.contains("overview-open")) {
+      enterChapterOne();
     } else if (!departed) {
       cta.click();
     }

@@ -399,7 +399,7 @@ body.cta-hover .p-dot { animation-duration: 2.2s; }
   transition: opacity .6s ease .5s;
 }
 body.depart .wash { opacity: .96; }
-body.arrived .wash { opacity: 0; transition: opacity 1.6s ease .4s; }
+body.arrived .wash, body.overview-open .wash { opacity: 0; transition: opacity 1.6s ease .4s; }
 
 body.depart .cta-wrap { transition: transform .95s cubic-bezier(.55,0,.3,1); transform: scale(14); z-index: 55; }
 body.depart .cta { animation: none; transition: opacity .8s ease .15s; opacity: 0; box-shadow: 0 0 240px rgba(246,196,120,.9); }
@@ -1314,7 +1314,11 @@ body.ch4 .chapter4 { translate: 0 0; }
 body.arrived .orbit-anchor, body.arrived .hero,
 body.arrived .landscape, body.arrived .haze-a, body.arrived .haze-b,
 body.arrived .chapters, body.arrived .quote, body.arrived .connector,
-body.arrived .pager, body.arrived .scroll-hint, body.arrived .products {
+body.arrived .pager, body.arrived .scroll-hint, body.arrived .products,
+body.overview-open .orbit-anchor, body.overview-open .hero,
+body.overview-open .landscape, body.overview-open .haze-a, body.overview-open .haze-b,
+body.overview-open .chapters, body.overview-open .quote, body.overview-open .connector,
+body.overview-open .pager, body.overview-open .scroll-hint, body.overview-open .products {
   visibility: hidden; transition: visibility 0s linear 2.6s;
 }
 body.depart .products, body.dx-open .products { visibility: hidden; }
@@ -1368,7 +1372,7 @@ html { overflow-x: hidden; }
     display: flex; flex-direction: column;
   }
   /* the chapter scenes are full-screen overlays: freeze the page behind them */
-  body.depart, body.arrived, body.ch2, body.ch3, body.ch4,
+  body.depart, body.arrived, body.overview-open, body.ch2, body.ch3, body.ch4,
   body.scene-open, body.scene4-open {
     height: 100vh; overflow: hidden;
   }
@@ -1582,4 +1586,206 @@ html { overflow-x: hidden; }
     transition: none;
   }
   .product-desc { font-size: 12.5px; }
+}
+
+/* ============ OVERVIEW — the four sages ============ */
+/* Sits between the intro and Chapter I: above the wash (60), below the
+   chapter scenes (70+), so Chapter I fades in over it on continue. */
+.overview {
+  position: fixed; inset: 0; z-index: 66;
+  visibility: hidden; opacity: 0;
+  background: radial-gradient(85% 90% at 50% 42%, #fbf3e2 0%, #f7ebd2 55%, #f1e0c2 100%);
+  transition: opacity .9s ease, visibility 0s linear .9s;
+  overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: clamp(28px, 6vh, 64px) clamp(20px, 4vw, 60px) clamp(18px, 4vh, 44px);
+}
+body.overview-open .overview {
+  visibility: visible; opacity: 1;
+  transition: opacity 1.1s ease .15s;
+}
+
+.ovv-img {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  object-fit: cover; object-position: center 32%;
+  will-change: transform;
+}
+body.overview-open .ovv-img { animation: ovvBreathe 26s ease-in-out 1.4s infinite alternate; }
+@keyframes ovvBreathe {
+  from { transform: scale(1); }
+  to { transform: scale(1.028); }
+}
+body.ovv-leave .ovv-img {
+  animation: none;
+  transform: scale(1.035); transform-origin: 50% 40%;
+  transition: transform 1s cubic-bezier(.4,.1,.25,1);
+}
+/* legibility veil: light at the crown, parchment-deep at the cards */
+.ovv-veil {
+  position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to bottom,
+    rgba(250,243,230,.72) 0%, rgba(250,243,230,.28) 22%,
+    rgba(250,243,230,0) 42%, rgba(250,243,230,.55) 68%,
+    rgba(250,243,230,.94) 100%);
+}
+
+/* --- head --- */
+.ovv-head {
+  position: relative; z-index: 2; text-align: center;
+  display: flex; flex-direction: column; align-items: center;
+  max-width: 64rem;
+}
+/* soft ivory bloom so the head reads over the portrait behind it */
+.ovv-head::before {
+  content: ""; position: absolute; inset: -18% -10%; z-index: -1;
+  background: radial-gradient(58% 68% at 50% 42%,
+    rgba(250,243,230,.82) 0%, rgba(250,243,230,.4) 58%, rgba(250,243,230,0) 100%);
+  pointer-events: none;
+}
+.overview .ch-kickrow { gap: 18px; }
+.overview .ovv-kicker { color: #a3762f; }
+body.overview-open .ovv-kicker { opacity: 1; transition: opacity .7s ease .9s; }
+body.overview-open .overview .k-line { transform: scaleX(1); transition: transform .7s cubic-bezier(.3,.6,.3,1) 1.05s; }
+.ovv-title { margin-top: 18px; line-height: 1.06; }
+.ovv-title-mask {
+  display: inline-block;
+  font-family: var(--serif); font-weight: 500;
+  font-size: clamp(30px, 3.9vw, 62px);
+  letter-spacing: .012em;
+  background: linear-gradient(178deg, #a9853f 8%, #8d6a32 55%, #7a5a28 100%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+  padding: 0 .1em .08em;
+  opacity: 0; clip-path: inset(0 0 100% 0); transform: translateY(.28em); filter: blur(4px);
+}
+body.overview-open .ovv-title-mask {
+  opacity: 1; clip-path: inset(-15% 0 -15% 0); transform: translateY(0); filter: blur(0);
+  transition: opacity .5s ease 1.15s, clip-path 1.05s cubic-bezier(.3,.6,.2,1) 1.15s,
+    transform 1.05s cubic-bezier(.3,.6,.2,1) 1.15s, filter 1.05s ease 1.15s;
+}
+.ovv-lede {
+  margin-top: 16px; max-width: 44em;
+  font-family: var(--serif); font-style: italic;
+  font-size: clamp(15.5px, 1.3vw, 19px); line-height: 1.65;
+  color: #6e6046; letter-spacing: .012em;
+  text-shadow: 0 1px 16px rgba(250,243,230,.95), 0 0 30px rgba(250,243,230,.8);
+  opacity: 0; translate: 0 10px;
+}
+body.overview-open .ovv-lede {
+  opacity: 1; translate: 0 0;
+  transition: opacity .85s ease 1.7s, translate .85s cubic-bezier(.3,.6,.3,1) 1.7s;
+}
+
+/* --- cards --- */
+.ovv-cards {
+  position: relative; z-index: 2;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(12px, 1.6vw, 24px);
+  width: min(1240px, 100%);
+  margin-top: clamp(14px, 3vh, 36px);
+}
+.ovv-card {
+  position: relative; text-align: center;
+  padding: clamp(16px, 2.4vh, 26px) clamp(14px, 1.4vw, 22px);
+  background: linear-gradient(178deg, rgba(253,248,236,.78), rgba(249,238,216,.72));
+  -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
+  border: 1px solid rgba(163,118,47,.32); border-radius: 15px;
+  box-shadow: 0 6px 26px rgba(90,66,24,.1);
+  opacity: 0; translate: 0 16px;
+  transition: transform .45s cubic-bezier(.3,.6,.3,1), box-shadow .45s ease,
+              border-color .45s ease;
+}
+body.overview-open .ovv-card {
+  opacity: 1; translate: 0 0;
+  transition:
+    opacity .9s ease calc(2s + var(--i) * .18s),
+    translate .9s cubic-bezier(.3,.6,.3,1) calc(2s + var(--i) * .18s),
+    transform .45s cubic-bezier(.3,.6,.3,1), box-shadow .45s ease, border-color .45s ease;
+}
+.ovv-card:hover {
+  transform: translateY(-6px);
+  border-color: rgba(163,118,47,.6);
+  box-shadow: 0 14px 40px rgba(90,66,24,.18), 0 0 34px rgba(232,178,96,.22);
+}
+.ovv-num {
+  font-family: var(--sans); font-weight: 400; font-size: 10px;
+  letter-spacing: .38em; text-indent: .38em; text-transform: uppercase;
+  color: var(--orange);
+}
+.ovv-ch {
+  margin-top: 8px;
+  font-family: var(--serif); font-weight: 500;
+  font-size: clamp(20px, 1.7vw, 26px); line-height: 1.1;
+  background: linear-gradient(178deg, #a9853f 8%, #8d6a32 60%, #7a5a28 100%);
+  -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent; color: transparent;
+}
+.ovv-rule {
+  display: block; width: 38px; height: 1px; margin: 12px auto 12px;
+  background: rgba(178,146,94,.6);
+}
+.ovv-sage {
+  font-family: var(--sans); font-weight: 500; font-size: 11px;
+  letter-spacing: .26em; text-indent: .26em; text-transform: uppercase;
+  color: #8d6a2b;
+}
+.ovv-who {
+  margin-top: 10px;
+  font-family: var(--serif); font-style: italic;
+  font-size: clamp(13px, 1.05vw, 15.5px); line-height: 1.6; color: #6e6557;
+}
+.ovv-what {
+  margin-top: 10px;
+  font-family: var(--sans); font-size: clamp(11px, .9vw, 12.5px);
+  line-height: 1.65; color: #97835f;
+}
+
+/* --- cue + back --- */
+.ovv-cue {
+  position: relative; z-index: 2;
+  margin-top: clamp(10px, 2.4vh, 22px);
+  display: flex; flex-direction: column; align-items: center; gap: 9px;
+  background: none; border: none; cursor: pointer;
+  font-family: var(--sans); font-weight: 400; font-size: 10.5px;
+  letter-spacing: .34em; text-indent: .34em; text-transform: uppercase;
+  color: #9a824f;
+  text-shadow: 0 1px 12px rgba(250,243,230,.95);
+  opacity: 0; pointer-events: none;
+}
+.ovv-cue svg { width: 13px; animation: cueBob 3s ease-in-out infinite; }
+body.overview-open .ovv-cue {
+  opacity: .9; pointer-events: auto;
+  transition: opacity 1.3s ease 3s;
+}
+.ovv-cue:hover { color: var(--orange); }
+.overview .ovv-back { opacity: 0; }
+body.overview-open .overview .ovv-back { opacity: .65; transition: opacity 1.2s ease 2.6s; }
+
+/* leaving into Chapter I: the copy quiets while the chapter fades in above */
+body.ovv-leave .ovv-head, body.ovv-leave .ovv-cards,
+body.ovv-leave .ovv-cue, body.ovv-leave .ovv-back {
+  opacity: 0 !important; transition: opacity .7s ease;
+}
+
+/* --- responsive --- */
+@media (max-width: 1180px) {
+  .ovv-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 1180px), (max-height: 780px) {
+  .overview { overflow-y: auto; justify-content: flex-start; }
+  .ovv-head { margin-top: 4vh; }
+  .ovv-cards { margin-top: 26px; }
+  .ovv-cue { margin: 22px 0 12px; }
+  .ovv-img, .ovv-veil { position: fixed; }
+  /* the overlay scrolls here: keep Return pinned and legible over the cards */
+  .overview .ovv-back {
+    position: fixed; left: 16px; bottom: 14px;
+    padding: 8px 12px; border-radius: 16px;
+    background: rgba(250,243,230,.88);
+  }
+}
+@media (max-width: 700px) {
+  .ovv-cards { grid-template-columns: 1fr; width: min(30rem, 100%); }
+  .ovv-head { margin-top: 8vh; }
+  .ovv-lede br { display: none; }
 }
