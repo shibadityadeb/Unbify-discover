@@ -1604,7 +1604,7 @@ html { overflow-x: hidden; }
   transition: opacity .9s ease, visibility 0s linear .9s;
   overflow: hidden;
   display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-  padding: clamp(28px, 6vh, 64px) clamp(20px, 4vw, 60px) clamp(18px, 4vh, 44px);
+  padding: clamp(16px, 3vh, 32px) clamp(20px, 4vw, 60px) clamp(16px, 3.5vh, 36px);
 }
 body.overview-open .overview {
   visibility: visible; opacity: 1;
@@ -1626,37 +1626,32 @@ body.ovv-leave .ovv-img {
   transform: scale(1.035); transform-origin: 50% 40%;
   transition: transform 1s cubic-bezier(.4,.1,.25,1);
 }
-/* legibility veil: light at the crown, parchment-deep at the cards */
+/* the artwork is the page: only whisper-thin strips at the very top and
+   bottom keep the title and cue readable — the four figures stay clear */
 .ovv-veil {
   position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(to bottom,
-    rgba(250,243,230,.72) 0%, rgba(250,243,230,.28) 22%,
-    rgba(250,243,230,0) 42%, rgba(250,243,230,.55) 68%,
-    rgba(250,243,230,.94) 100%);
+    rgba(250,243,230,.5) 0%, rgba(250,243,230,.14) 9%,
+    rgba(250,243,230,0) 18%, rgba(250,243,230,0) 84%,
+    rgba(250,243,230,.68) 100%);
 }
 
 /* --- head --- */
+/* compact head at the very top edge — it never reaches the portrait's face */
 .ovv-head {
   position: relative; z-index: 2; text-align: center;
   display: flex; flex-direction: column; align-items: center;
   max-width: 64rem;
 }
-/* soft ivory bloom so the head reads over the portrait behind it */
-.ovv-head::before {
-  content: ""; position: absolute; inset: -18% -10%; z-index: -1;
-  background: radial-gradient(58% 68% at 50% 42%,
-    rgba(250,243,230,.82) 0%, rgba(250,243,230,.4) 58%, rgba(250,243,230,0) 100%);
-  pointer-events: none;
-}
 .overview .ch-kickrow { gap: 18px; }
 .overview .ovv-kicker { color: #a3762f; }
 body.overview-open .ovv-kicker { opacity: 1; transition: opacity .7s ease .9s; }
 body.overview-open .overview .k-line { transform: scaleX(1); transition: transform .7s cubic-bezier(.3,.6,.3,1) 1.05s; }
-.ovv-title { margin-top: 18px; line-height: 1.06; }
+.ovv-title { margin-top: 12px; line-height: 1.06; }
 .ovv-title-mask {
   display: inline-block;
   font-family: var(--serif); font-weight: 500;
-  font-size: clamp(30px, 3.9vw, 62px);
+  font-size: clamp(26px, 2.9vw, 46px);
   letter-spacing: .012em;
   background: linear-gradient(178deg, #a9853f 8%, #8d6a32 55%, #7a5a28 100%);
   -webkit-background-clip: text; background-clip: text;
@@ -1669,19 +1664,6 @@ body.overview-open .ovv-title-mask {
   transition: opacity .5s ease 1.15s, clip-path 1.05s cubic-bezier(.3,.6,.2,1) 1.15s,
     transform 1.05s cubic-bezier(.3,.6,.2,1) 1.15s, filter 1.05s ease 1.15s;
 }
-.ovv-lede {
-  margin-top: 16px; max-width: 44em;
-  font-family: var(--serif); font-style: italic;
-  font-size: clamp(15.5px, 1.3vw, 19px); line-height: 1.65;
-  color: #6e6046; letter-spacing: .012em;
-  text-shadow: 0 1px 16px rgba(250,243,230,.95), 0 0 30px rgba(250,243,230,.8);
-  opacity: 0; translate: 0 10px;
-}
-body.overview-open .ovv-lede {
-  opacity: 1; translate: 0 0;
-  transition: opacity .85s ease 1.7s, translate .85s cubic-bezier(.3,.6,.3,1) 1.7s;
-}
-
 /* --- cards --- */
 .ovv-cards {
   position: relative; z-index: 2;
@@ -1735,11 +1717,6 @@ body.overview-open .ovv-card {
   letter-spacing: .26em; text-indent: .26em; text-transform: uppercase;
   color: #8d6a2b;
 }
-.ovv-who {
-  margin-top: 10px;
-  font-family: var(--serif); font-style: italic;
-  font-size: clamp(13px, 1.05vw, 15.5px); line-height: 1.6; color: #6e6557;
-}
 .ovv-what {
   margin-top: 10px;
   font-family: var(--sans); font-size: clamp(11px, .9vw, 12.5px);
@@ -1754,8 +1731,8 @@ body.overview-open .ovv-card {
   background: none; border: none; cursor: pointer;
   font-family: var(--sans); font-weight: 400; font-size: 10.5px;
   letter-spacing: .34em; text-indent: .34em; text-transform: uppercase;
-  color: #9a824f;
-  text-shadow: 0 1px 12px rgba(250,243,230,.95);
+  color: #7d5c26;
+  text-shadow: 0 1px 10px rgba(250,243,230,.95), 0 0 22px rgba(250,243,230,.9);
   opacity: 0; pointer-events: none;
 }
 .ovv-cue svg { width: 13px; animation: cueBob 3s ease-in-out infinite; }
@@ -1771,6 +1748,28 @@ body.overview-open .overview .ovv-back { opacity: .65; transition: opacity 1.2s 
 body.ovv-leave .ovv-head, body.ovv-leave .ovv-cards,
 body.ovv-leave .ovv-cue, body.ovv-leave .ovv-back {
   opacity: 0 !important; transition: opacity .7s ease;
+}
+
+/* --- full-height desktop: cards keep to the four corners, leaving the
+       centre column — the portraits and the lotus — completely open --- */
+@media (min-width: 1181px) and (min-height: 781px) {
+  .ovv-cards {
+    position: absolute; inset: 0; z-index: 2;
+    display: block; width: auto; margin: 0;
+    pointer-events: none;
+  }
+  .ovv-card {
+    position: absolute; width: clamp(230px, 17vw, 290px);
+    padding: 18px 18px 20px;
+    pointer-events: auto;
+    background: linear-gradient(178deg, rgba(253,248,236,.62), rgba(249,238,216,.55));
+  }
+  /* left column keeps Marcus Aurelius, right column keeps Lao Tzu,
+     the numbering reads down the left then down the right */
+  .ovv-card:nth-of-type(1) { left: 2.4vw; top: 15vh; }
+  .ovv-card:nth-of-type(2) { left: 2.4vw; bottom: 7vh; }
+  .ovv-card:nth-of-type(3) { right: 2.4vw; top: 15vh; }
+  .ovv-card:nth-of-type(4) { right: 2.4vw; bottom: 7vh; }
 }
 
 /* --- responsive --- */
