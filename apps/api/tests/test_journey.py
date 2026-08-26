@@ -188,10 +188,16 @@ def test_actions_answer_with_this_persons_evidence_not_advice(client):
     try:
         session = _rich_session(db)
 
+        # "ai_leverage" now serves the AI Leverage Field: every move must be
+        # grounded in this person's own evidence, never generic AI advice
         ai = workspace.action_content(db, session, "ai_leverage")
-        body = " ".join(ai["items"])
-        assert "Electrician" in body, "AI leverage must name the actual field"
-        assert "0.15" in body and "0.45" in body, "it must cite the real exposure figures"
+        assert ai["kind"] == "ai_leverage"
+        moves = ai["now"] + ai["next"] + ai["beyond"]
+        assert moves, "the field is built from this person's evidence"
+        assert any(m["shape"] in ("MONETIZE", "BUILD") for m in moves), \
+            "a person with builder evidence gets build/earn leverage"
+        for m in moves:
+            assert m["evidence"], "every move cites the evidence it stands on"
 
         income = workspace.action_content(db, session, "expertise_income")
         assert "55%" in " ".join(income["items"]), "must use the field's own independence rate"
