@@ -1195,3 +1195,84 @@ body.dx-busy-on { cursor: progress; }
   font-size: 12.5px; line-height: 1.6; color: #55663f;
   background: rgba(125, 155, 98, .1); border-radius: 8px;
 }
+
+/* ---- My AI Trajectory: the visual path ---- */
+.ws-ait-head { margin: 4px 0 16px; }
+.ws-ait-type {
+  font-family: var(--serif, Georgia, serif); font-size: 17px; color: #4c443b;
+}
+.ws-ait-type-why { margin-top: 4px; font-family: var(--sans); font-size: 12.5px; color: #8a8574; }
+.ws-ait-thin {
+  margin-top: 10px; padding: 8px 12px; font-family: var(--sans);
+  font-size: 12.5px; color: #8a5a2e; background: rgba(192, 122, 69, .1);
+  border-radius: 8px; max-width: 40em;
+}
+.ws-ait-path { display: flex; flex-direction: column; }
+.ws-ait-stage {
+  position: relative; padding: 12px 16px; margin-top: 2px;
+  background: rgba(253, 248, 236, .55);
+  border: 1px solid rgba(163, 118, 47, .2); border-radius: 12px;
+}
+.ws-ait-stage.emphasized {
+  background: rgba(253, 248, 236, .85);
+  border-color: rgba(163, 118, 47, .45);
+  box-shadow: 0 4px 18px rgba(90, 66, 24, .08);
+}
+.ws-ait-today { background: rgba(151, 134, 110, .1); border-style: dashed; }
+.ws-ait-drop {
+  display: block; text-align: center; color: #c9a76e;
+  font-size: 13px; line-height: 1; margin: -2px 0 6px;
+}
+.ws-ait-tag {
+  font-family: var(--sans); font-weight: 500; font-size: 11px;
+  letter-spacing: .26em; text-transform: uppercase; color: #a3762f;
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+}
+.ws-ait-tag em {
+  font-style: normal; font-family: var(--serif, Georgia, serif);
+  font-weight: 500; font-size: 15.5px; letter-spacing: 0;
+  text-transform: none; color: #4c443b;
+}
+.ws-ait-cert {
+  margin-left: auto; font-family: var(--sans); font-size: 10.5px;
+  letter-spacing: .06em; text-transform: none; padding: 2px 10px;
+  border-radius: 999px; white-space: nowrap;
+}
+.ws-ait-cert.grounded { background: rgba(125, 155, 98, .18); color: #55663f; }
+.ws-ait-cert.likely { background: rgba(110, 139, 168, .16); color: #46617e; }
+.ws-ait-cert.possible { background: rgba(151, 134, 110, .16); color: #6e6557; }
+.ws-ait-cert.uncertain { background: rgba(151, 134, 110, .12); color: #8a8574; }
+.ws-ait-line { margin-top: 6px; font-family: var(--sans); font-size: 13px; line-height: 1.6; color: #55524b; }
+.ws-ait-chips { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-ait-chip {
+  font-family: var(--sans); font-size: 11.5px; color: #6e6557;
+  background: rgba(151, 134, 110, .12); border: 1px solid rgba(151, 134, 110, .25);
+  border-radius: 999px; padding: 3px 11px;
+}
+.ws-ait-more {
+  margin-top: 8px; font-family: var(--sans); font-size: 11px;
+  letter-spacing: .12em; text-transform: uppercase; color: #97794a;
+  background: none; border: none; cursor: pointer; padding: 0;
+}
+.ws-ait-more:hover { color: #8a5a2e; }
+.ws-ait-detail { margin-top: 8px; }
+.ws-ait-detail ul { margin: 4px 0 0 18px; font-family: var(--sans); font-size: 12.5px; color: #55524b; }
+.ws-ait-k {
+  margin-top: 10px; font-family: var(--sans); font-size: 10.5px;
+  letter-spacing: .22em; text-transform: uppercase; color: #a3762f;
+}
+.ws-ait-cap { margin-top: 4px; font-family: var(--sans); font-size: 12.5px; color: #6e6557; }
+.ws-ait-cap em { font-style: normal; color: #8d6a2b; }
+.ws-ait-evidence { margin-top: 4px; font-family: var(--sans); font-size: 12px; color: #8a8574; }
+.ws-ait-cert-basis { margin-top: 8px; font-family: var(--serif, Georgia, serif); font-style: italic; font-size: 12.5px; color: #8a8574; }
+.ws-ait-mode { margin-top: 6px; font-family: var(--sans); font-size: 12.5px; color: #46617e; }
+.ws-ait-realization {
+  margin-top: 20px; padding: 14px 18px; max-width: 44em;
+  font-family: var(--serif, Georgia, serif); font-style: italic;
+  font-size: 15.5px; line-height: 1.65; color: #5d5347;
+  border-left: 2px solid rgba(163, 118, 47, .5);
+  background: rgba(253, 248, 236, .55);
+}
+.ws-ait-nextmove { margin-top: 16px; }
+.ws-ait-nextmove-why { margin-top: 4px; font-family: var(--sans); font-size: 12px; color: #8a8574; }
+.ws-ait-trying { margin-top: 10px; }
