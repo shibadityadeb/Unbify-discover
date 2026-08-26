@@ -1762,17 +1762,18 @@ body.ovv-leave .ovv-cue, body.ovv-leave .ovv-back {
     pointer-events: none;
   }
   .ovv-card {
-    position: absolute; width: clamp(230px, 17vw, 290px);
-    padding: 18px 18px 20px;
+    position: absolute; width: clamp(220px, 16vw, 280px);
+    padding: 16px 16px 18px;
     pointer-events: auto;
     background: linear-gradient(178deg, rgba(253,248,236,.62), rgba(249,238,216,.55));
   }
-  /* left column keeps Marcus Aurelius, right column keeps Lao Tzu,
-     the numbering reads down the left then down the right */
-  .ovv-card:nth-of-type(1) { left: 2.4vw; top: 15vh; }
-  .ovv-card:nth-of-type(2) { left: 2.4vw; bottom: 7vh; }
-  .ovv-card:nth-of-type(3) { right: 2.4vw; top: 15vh; }
-  .ovv-card:nth-of-type(4) { right: 2.4vw; bottom: 7vh; }
+  /* organic placement following the artwork's free space: the upper pair
+     rises into the open mist flanking the central portrait, the lower pair
+     rests in the empty corners; reads down the left, then down the right */
+  .ovv-card:nth-of-type(1) { left: 13vw; top: 11vh; }
+  .ovv-card:nth-of-type(2) { left: 2.4vw; bottom: 8vh; }
+  .ovv-card:nth-of-type(3) { right: 13vw; top: 11vh; }
+  .ovv-card:nth-of-type(4) { right: 2.4vw; bottom: 8vh; }
 }
 
 /* --- responsive --- */
