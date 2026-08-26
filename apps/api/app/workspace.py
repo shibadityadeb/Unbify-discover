@@ -239,13 +239,12 @@ def available_actions(session: DiscoverSession) -> list[dict]:
         actions.append({"id": "build", "label": "Build something", "hint": "Builder-path possibilities"})
     actions.append({"id": "whats_changing", "label": "See what's changing in my field",
                     "hint": "Current evidence, checked now"})
-    actions.append({"id": "transfer", "label": "Where my experience transfers",
-                    "hint": "Capability overlap against the live map"})
+    actions.append({"id": "ai_leverage", "label": "What AI unlocks for you",
+                    "hint": "See how your experience could work differently with AI"})
     if (session.practical_context or {}).get("commercial_evidence") or \
             (session.practical_context or {}).get("freelance_experience"):
         actions.append({"id": "independent_paths", "label": "Look for independent paths",
                         "hint": "Contracting, services, practice"})
-    actions.append({"id": "ai_leverage", "label": "AI leverage", "hint": "Multiply what you already do"})
     actions.append({"id": "compare", "label": "Compare paths", "hint": "Two futures, side by side"})
     return actions
 
@@ -321,25 +320,17 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
         from .intelligence import profile_growth
         out = profile_growth.analyze(db, session)
         return {"kind": "profile_growth", "headline": "Your AI trajectory", **out}
-    if action_id == "transfer":
-        # the ranked long list IS this tile's promise: up to ten fields,
-        # ranked by capability overlap, each with its AI posture and an
-        # honest demand cell. One batched generation sweep, no LLM, no
-        # blocking refresh — fast enough to open like the Edge.
-        from . import explore as _explore
-        wide = _explore.possibilities(db, session)
-        if wide.get("status") != "ok":
-            return _not_yet("transfer", [])
-        return {"kind": "map", "headline": "Where my experience transfers",
-                "supportingText": "Ranked against what you can already do — "
-                                  "each row says what transfers, what's missing, "
-                                  "and how the work sits against AI.",
-                "lives": [],
-                "possibilities": wide.get("items", []),
-                "possibilitiesHead": "The fields your experience reaches",
-                "rankedBy": wide.get("rankedBy"),
-                "demandCoverage": wide.get("demandCoverage"),
-                "honesty": wide.get("honesty")}
+    if action_id == "ai_leverage":
+        # the AI Leverage Field replaces "where my experience transfers":
+        # given what this person already does, what could they do differently
+        # with AI — task-level, human-primary where judgment lives, with an
+        # implementation mode and a need-first product route per move
+        from .intelligence import ai_leverage
+        out = ai_leverage.field(db, session)
+        return {"kind": "ai_leverage", "headline": "What AI unlocks for you",
+                "supportingText": "See how your experience could work "
+                                  "differently with AI.",
+                **out}
     lives = _latest_lives(db, session)
     dims = session.dimensions or {}
     resonant = (session.practical_context or {}).get("resonant_life")
@@ -410,9 +401,6 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
     if action_id == "build":
         from . import actions as _actions
         return _actions.build_something(db, session, lives)
-    if action_id == "ai_leverage":
-        from . import actions as _actions
-        return _actions.ai_leverage(db, session, dims)
     if action_id == "compare" and len(lives) >= 2:
         return {"kind": "compare", "headline": "Compare paths",
                 "a": lives[0], "b": lives[1],
@@ -440,11 +428,11 @@ NOT_YET = {
     "build": ("Build something",
               "We can't yet see which builder path fits you rather than any builder.",
               "The questions about time, money and risk are the ones that decide this."),
-    "transfer": ("Where my experience transfers",
-                 "Ranking fields against your experience needs enough capability "
-                 "evidence, and we don't hold enough of it yet.",
-                 "Tell us what you actually do — the professional questions unlock "
-                 "this list."),
+    "ai_leverage": ("What AI unlocks for you",
+                    "The field is built from what you actually do, and we don't "
+                    "hold enough of that evidence yet.",
+                    "Tell us what your work involves — the professional "
+                    "questions unlock this."),
 }
 
 
@@ -514,7 +502,7 @@ def _saved(db: Session, session: DiscoverSession) -> list:
 
 # tiles users can open in the current launch; everything else renders as an
 # explicit Coming soon (one place to flip as surfaces harden)
-LIVE_TILES = {"edge", "opportunities", "transfer"}
+LIVE_TILES = {"edge", "opportunities", "ai_leverage"}
 
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"
@@ -523,13 +511,13 @@ ACTION_PRIORS = {
     "opportunities": {"value": 0.95, "effort": 0.1},
     "trajectory": {"value": 0.9, "effort": 0.1},
     "whats_changing": {"value": 0.8, "effort": 0.15},
-    "transfer": {"value": 0.75, "effort": 0.15},
+    "ai_leverage": {"value": 0.92, "effort": 0.1},
     "independent_paths": {"value": 0.7, "effort": 0.2},
     "position": {"value": 0.8, "effort": 0.15},
     "test_direction": {"value": 0.85, "effort": 0.3}, "next_move": {"value": 0.7, "effort": 0.15},
     "gaps": {"value": 0.65, "effort": 0.1}, "build": {"value": 0.6, "effort": 0.35},
     "improve": {"value": 0.6, "effort": 0.2}, "expertise_income": {"value": 0.65, "effort": 0.3},
-    "ai_leverage": {"value": 0.5, "effort": 0.2}, "compare": {"value": 0.55, "effort": 0.25},
+    "compare": {"value": 0.55, "effort": 0.25},
 }
 
 

@@ -1,7 +1,7 @@
-"""The transfer tile goes live: the ranked long list (up to ten fields,
-capability overlap + AI posture + honest demand) opens directly, fast —
-one batched generation sweep, no LLM, no blocking refresh. And the batching
-that makes it fast must not change what generation returns."""
+"""The generation engine behind the retired transfer tile: the batching that
+made it fast must not change what generation returns (the sweep still powers
+explore.possibilities and direction tests). The tile itself was replaced by
+the AI Leverage Field — see test_ai_leverage.py."""
 import pytest
 
 
@@ -27,37 +27,20 @@ def make_session(db, practical=None):
     return s
 
 
-def test_transfer_tile_is_live():
+def test_transfer_tile_retired_for_ai_leverage():
     from app.workspace import LIVE_TILES
-    assert "transfer" in LIVE_TILES
+    assert "transfer" not in LIVE_TILES
+    assert "ai_leverage" in LIVE_TILES
 
 
-def test_transfer_serves_the_ranked_long_list(db):
+def test_retired_transfer_action_answers_honestly(db):
     from app import workspace
     s = make_session(db, practical={
         "current_occupation_title": "software engineer",
         "professional": {"domain": "software"},
         "works_with_software": True, "builds_things": True})
     out = workspace.action_content(db, s, "transfer")
-    assert out["kind"] == "map"
-    assert out["headline"] == "Where my experience transfers"
-    assert out["lives"] == []
-    items = out["possibilities"]
-    assert items, "a person with capability evidence gets ranked fields"
-    assert len(items) <= 10
-    first = items[0]
-    for key in ("label", "fit", "ai", "demand", "fitLabel"):
-        assert key in first
-    assert out.get("rankedBy")
-
-
-def test_transfer_abstains_without_evidence(db):
-    from app import workspace
-    s = make_session(db)          # no capability evidence at all
-    out = workspace.action_content(db, s, "transfer")
     assert out["kind"] == "single"
-    assert "experience transfers" in out["headline"].lower() or \
-        out["headline"] == "Where my experience transfers"
 
 
 def test_signals_bulk_matches_signal_for(db):

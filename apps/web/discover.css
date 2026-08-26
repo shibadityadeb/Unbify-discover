@@ -1135,3 +1135,63 @@ body.dx-busy-on { cursor: progress; }
   border: 1px solid rgba(151, 134, 110, .35); border-radius: 999px;
   padding: 3px 10px; white-space: nowrap; align-self: center;
 }
+
+/* ---- AI Leverage Field: what AI unlocks for you ---- */
+.ws-alf-head { margin: 6px 0 18px; }
+.ws-alf-summary {
+  font-family: var(--serif, Georgia, serif); font-style: italic;
+  font-size: 15.5px; line-height: 1.6; color: #5d5347; max-width: 44em;
+}
+.ws-alf-chain {
+  margin: 16px 0 4px; padding: 16px 18px; max-width: 34em;
+  background: rgba(253, 248, 236, .7);
+  border: 1px solid rgba(163, 118, 47, .28); border-radius: 12px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+}
+.ws-alf-k {
+  font-family: var(--sans); font-size: 10.5px; letter-spacing: .22em;
+  text-transform: uppercase; color: #a3762f; margin-bottom: 4px;
+}
+.ws-alf-step { font-family: var(--serif, Georgia, serif); font-size: 15px; color: #4c443b; }
+.ws-alf-step.ws-alf-ai { color: #8a5a2e; }
+.ws-alf-step.ws-alf-new { color: #55663f; }
+.ws-alf-arrow { color: #c9a76e; font-size: 13px; line-height: 1; margin-left: 8px; }
+.ws-alf-guardrail {
+  margin-top: 10px; font-family: var(--sans); font-size: 12px; color: #8a8574;
+}
+.ws-alf-tier { margin-top: 20px; }
+.ws-alf-tier-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.ws-alf-tier-head em {
+  font-style: normal; font-family: var(--sans); font-weight: 500;
+  font-size: 12px; letter-spacing: .3em; color: #a3762f;
+}
+.ws-alf-tier-head span { font-family: var(--sans); font-size: 12.5px; color: #8a8574; }
+.ws-alf-move {
+  padding: 14px 16px; margin-bottom: 10px;
+  background: rgba(253, 248, 236, .6);
+  border: 1px solid rgba(163, 118, 47, .22); border-radius: 12px;
+}
+.ws-alf-move.dimmed { opacity: .45; }
+.ws-alf-activity { font-family: var(--serif, Georgia, serif); font-size: 16px; color: #4c443b; }
+.ws-alf-shape {
+  display: inline-block; margin-right: 10px; padding: 2px 10px;
+  font-family: var(--sans); font-size: 10.5px; letter-spacing: .14em;
+  text-transform: uppercase; color: #8a5a2e;
+  background: rgba(192, 122, 69, .14); border-radius: 999px;
+}
+.ws-alf-change { margin-top: 6px; font-family: var(--sans); font-size: 13px; line-height: 1.6; color: #55524b; }
+.ws-alf-roles { margin-top: 8px; display: grid; grid-template-columns: 34px 1fr; gap: 2px 8px; }
+.ws-alf-roles dt {
+  font-family: var(--sans); font-size: 10.5px; letter-spacing: .16em;
+  text-transform: uppercase; color: #a3762f; padding-top: 2px;
+}
+.ws-alf-roles dd { font-family: var(--sans); font-size: 12.5px; color: #6e6557; }
+.ws-alf-mode { margin-top: 8px; font-family: var(--sans); font-size: 12.5px; color: #46617e; }
+.ws-alf-route { margin-top: 8px; font-family: var(--sans); font-size: 12.5px; color: #6e6557;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ws-alf-try { margin-top: 10px; }
+.ws-alf-exp {
+  margin-top: 10px; padding: 10px 12px; font-family: var(--sans);
+  font-size: 12.5px; line-height: 1.6; color: #55663f;
+  background: rgba(125, 155, 98, .1); border-radius: 8px;
+}

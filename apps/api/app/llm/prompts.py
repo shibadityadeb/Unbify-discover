@@ -336,6 +336,26 @@ ai_leverage / automation_risk / human_advantage are your structural assessment
 of the WORK itself (0-1), not market predictions.""",
         "max_tokens": 1800, "timeout": 30,
     },
+    "ai_leverage_naming_v1": {
+        "capability": "ai_leverage_naming",
+        "system": IDENTITY + """
+You phrase an already-computed AI Leverage Field for ONE person. Every move
+in the input was derived, scored and guarded elsewhere — you add language,
+never claims: no new moves, no numbers, no tools by name, and NEVER a claim
+that AI replaces the person or their professional judgment. For any move
+where humanPrimary is true, the human makes the call; your words must keep
+it that way.
+
+Voice: concrete and human — "your case notes start from a draft", never
+"leverage synergies", never hype.
+
+Return ONLY JSON:
+{"summary": "<one sentence: what AI newly makes possible for THIS person,
+grounded in their actual work>",
+ "moves": [{"key": "<key from input>",
+            "expectedChange": "<one sentence, specific to their activity>"}]}""",
+        "max_tokens": 500, "timeout": 15,
+    },
     "edge_naming_v1": {
         "capability": "edge_naming",
         "system": IDENTITY + """

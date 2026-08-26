@@ -1110,6 +1110,12 @@
       body.appendChild(wrap);
       return;
     }
+    if (d.kind === "ai_leverage") {
+      renderAiLeverage(wrap, d, body, ws);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
     if (d.kind === "live_map") {
       const sub = document.createElement("p");
       sub.className = "dx-support";
@@ -1424,6 +1430,110 @@
       row.appendChild(b);
     });
     return row;
+  }
+
+  /* ---- the AI Leverage Field: what AI unlocks for you ---- */
+
+  function renderAiLeverage(wrap, d, body, ws) {
+    const sub = document.createElement("p");
+    sub.className = "dx-support";
+    sub.textContent = d.supportingText || "";
+    wrap.appendChild(sub);
+
+    const strongest = (d.summary || {}).strongest;
+    const head = document.createElement("div");
+    head.className = "ws-alf-head";
+    head.innerHTML = `
+      <p class="ws-alf-summary">${esc((d.summary || {}).line || "")}</p>
+      ${strongest ? `
+        <div class="ws-alf-chain">
+          <p class="ws-alf-k">Your strongest opportunity appears to be</p>
+          <p class="ws-alf-step">${esc(strongest.existingWork)}</p>
+          <span class="ws-alf-arrow">↓</span>
+          <p class="ws-alf-step ws-alf-ai">${esc(strongest.aiLeverage)}</p>
+          <span class="ws-alf-arrow">↓</span>
+          <p class="ws-alf-step ws-alf-new">${esc(strongest.newPossibility)}</p>
+        </div>` : ""}
+      ${(d.summary || {}).guardrail ? `<p class="ws-alf-guardrail">${esc(d.summary.guardrail)}</p>` : ""}`;
+    wrap.appendChild(head);
+
+    const TIERS = [
+      ["now", "NOW", "Something you can try yourself"],
+      ["next", "NEXT", "Something worth building"],
+      ["beyond", "BEYOND", "Something this could grow into"],
+    ];
+    TIERS.forEach(([key, label, hint]) => {
+      const moves = d[key] || [];
+      if (!moves.length) return;
+      const sec = document.createElement("div");
+      sec.className = "ws-alf-tier";
+      sec.innerHTML = `<p class="ws-alf-tier-head"><em>${label}</em><span>${esc(hint)}</span></p>`;
+      moves.forEach(m => {
+        const card = document.createElement("div");
+        card.className = "ws-alf-move" + (m.feedback === "NOT_FOR_ME" ? " dimmed" : "");
+        card.innerHTML = `
+          <p class="ws-alf-activity"><span class="ws-alf-shape">${esc(m.shapeLabel)}</span>${esc(m.activity)}</p>
+          <p class="ws-alf-change">${esc(m.expectedChange)}</p>
+          <dl class="ws-alf-roles">
+            <dt>AI</dt><dd>${esc(m.aiRole)}</dd>
+            <dt>You</dt><dd>${esc(m.humanRole)}</dd>
+          </dl>
+          <p class="ws-alf-mode">${esc(m.modeLabel)}${m.alreadyDoing ? " · already part of your practice" : ""}</p>
+          ${m.route ? `<p class="ws-alf-route">${esc(m.route.need)}
+            <button class="dx-pill ws-alf-route-go" data-product="${esc(m.route.product)}">${esc(m.route.invite)} →</button></p>` : ""}
+          <button class="dx-pill ws-alf-try">Try this</button>
+          <p class="ws-alf-exp" hidden>${esc(m.firstExperiment)}</p>`;
+        const tryBtn = card.querySelector(".ws-alf-try");
+        tryBtn.addEventListener("click", () => {
+          card.querySelector(".ws-alf-exp").hidden = false;
+          tryBtn.remove();
+        });
+        const go = card.querySelector(".ws-alf-route-go");
+        if (go) go.addEventListener("click", () => {
+          go.classList.add("picked");
+          fetch(`/v1/my-unbify/${sessionId}/activate`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ product: go.dataset.product, action: "explored" }),
+          }).catch(() => {});
+        });
+        card.appendChild(feedbackRow("ai_leverage", m.key, "Does this land?",
+          [["INTERESTING", "Interesting"], ["MAYBE", "Maybe"],
+           ["NOT_FOR_ME", "Not for me"], ["ALREADY_DOING", "Already doing this"],
+           ["WANT_THIS", "I want this"]]));
+        sec.appendChild(card);
+      });
+      wrap.appendChild(sec);
+    });
+
+    if (d.needsClarification) {
+      const p = d.needsClarification;
+      const ask = document.createElement("div");
+      ask.className = "ws-mu-popup";
+      ask.innerHTML = `<p class="ws-mu-k">One thing that would sharpen this</p>
+        <p class="ws-mu-q">${esc(p.question)}</p><div class="ws-mu-opts"></div>`;
+      const opts = ask.querySelector(".ws-mu-opts");
+      (p.options || []).forEach(o => {
+        const b = document.createElement("button");
+        b.className = "dx-pill";
+        b.textContent = o.label;
+        b.addEventListener("click", async () => {
+          opts.querySelectorAll("button").forEach(x => (x.disabled = true));
+          b.classList.add("picked");
+          try {
+            const res = await fetch(`/v1/my-unbify/${sessionId}/popup`, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ popupId: p.id, optionId: o.id }),
+            });
+            if (res.ok) {
+              const fresh = await wsApi("/actions/ai_leverage");
+              showActionDetail(body, ws, fresh);
+            }
+          } catch (e) { /* saved server-side or not — no retry loop */ }
+        });
+        opts.appendChild(b);
+      });
+      wrap.appendChild(ask);
+    }
   }
 
   /* ---- the UNBIFY Edge: pattern, combination, amplification ---- */

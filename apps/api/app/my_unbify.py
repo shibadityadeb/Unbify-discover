@@ -358,6 +358,29 @@ POPUPS = {
         ],
         "fact": "career_focus", "routes": ("career", "marketplace_build"),
     },
+    # asked only by the AI Leverage Field (never by the routing flow itself —
+    # _popup_relevant keeps them out of routes()); registered here so the
+    # answer flows through the ONE popup path and evidence store
+    "ai_implement_pref": {
+        "question": "Would you rather use AI yourself, or have someone build it for you?",
+        "why": "It decides whether we point you at experiments or at builders.",
+        "options": [
+            {"id": "self", "label": "I'll try it myself"},
+            {"id": "help", "label": "I'd want help"},
+            {"id": "not_sure", "label": "Not sure"},
+        ],
+        "fact": "ai_implement_pref", "routes": ("marketplace_need", "suite"),
+    },
+    "ai_goal": {
+        "question": "Is the goal to save time, or to create something new?",
+        "why": "Time-saving and creation point at different AI moves.",
+        "options": [
+            {"id": "save_time", "label": "Save time"},
+            {"id": "create_new", "label": "Create something new"},
+            {"id": "both", "label": "Both"},
+        ],
+        "fact": "ai_goal", "routes": ("suite", "marketplace_build"),
+    },
 }
 
 
@@ -373,6 +396,8 @@ def _popup_relevant(pid: str, s: dict) -> bool:
                 and s["knowledgeComplexity"] is None)
     if pid == "career_focus":
         return s["status"] == "between_roles" and s["careerFocus"] is None
+    # the ai_* popups belong to the AI Leverage Field's own clarification
+    # logic; the routing flow never volunteers them
     return False
 
 

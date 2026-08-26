@@ -226,17 +226,20 @@ def share_edge(session_id: str, db: Session = Depends(get_db)):
 
 
 class ArtifactFeedback(BaseModel):
-    subjectKind: str = Field(pattern="^(edge|recommendation)$")
+    subjectKind: str = Field(pattern="^(edge|recommendation|ai_leverage)$")
     subjectKey: str = Field(max_length=200)
     answer: str = Field(max_length=20)
     note: str | None = Field(default=None, max_length=500)
 
 
 # per-artifact answer vocabularies: "does this feel like you?" for the Edge,
-# "would you actually explore this?" for an opportunity
+# "would you actually explore this?" for an opportunity, and the five-way
+# read on an AI leverage move — every answer is evidence (spec §29)
 _FEEDBACK_ANSWERS = {
     "edge": {"VERY_MUCH", "SOMEWHAT", "NOT_REALLY", "NOT_AT_ALL"},
     "recommendation": {"DEFINITELY", "MAYBE", "NOT_REALLY", "NO"},
+    "ai_leverage": {"INTERESTING", "MAYBE", "NOT_FOR_ME", "ALREADY_DOING",
+                    "WANT_THIS"},
 }
 
 
@@ -281,6 +284,23 @@ def my_unbify_routes(session_id: str, db: Session = Depends(get_db)):
     emit(db, session_id, "myunbify.routes",
          {"primary": [r["product"] for r in out["primary"]],
           "needsClarification": out["needsClarification"]})
+    db.commit()
+    return out
+
+
+@router.get("/my-unbify/{session_id}/ai-leverage")
+def my_unbify_ai_leverage(session_id: str, db: Session = Depends(get_db)):
+    """The AI Leverage Field: what this person could do differently with AI,
+    derived from what they already do. Deterministic structure; the LLM only
+    phrases; no profession is hardcoded anywhere."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "the AI Leverage Field opens after the story completes")
+    from ..intelligence import ai_leverage
+    out = ai_leverage.field(db, session)
+    emit(db, session_id, "ai_leverage.viewed",
+         {"moves": sum(len(out[t]) for t in ("now", "next", "beyond")),
+          "needsClarification": bool(out["needsClarification"])})
     db.commit()
     return out
 
