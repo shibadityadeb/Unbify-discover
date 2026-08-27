@@ -293,6 +293,6 @@ def test_workspace_action_serves_trajectory(db):
     from app.workspace import LIVE_TILES
     assert "trajectory" in LIVE_TILES
     s = make_session(db, practical=dict(PHYSICIAN_STAY))
-    out = workspace.action_content(db, s, "trajectory")
+    out = workspace.build_tile(db, s, "trajectory")
     assert out["kind"] == "trajectory"
     assert out["headline"] == "My AI Trajectory"

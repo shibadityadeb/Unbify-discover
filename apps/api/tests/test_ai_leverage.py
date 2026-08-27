@@ -418,7 +418,7 @@ def test_feedback_endpoint_accepts_ai_leverage_vocab(client):
 def test_workspace_action_serves_the_field(db):
     from app import workspace
     s = make_session(db, practical=EMPLOYED_PHYSICIAN)
-    out = workspace.action_content(db, s, "ai_leverage")
+    out = workspace.build_tile(db, s, "ai_leverage")
     assert out["kind"] == "ai_leverage"
     assert out["headline"] == "What AI unlocks for you"
     assert all_moves(out)

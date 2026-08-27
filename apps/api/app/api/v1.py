@@ -114,6 +114,12 @@ def submit(session_id: str, body: SubmitResponse, db: Session = Depends(get_db))
         return {"sessionId": session.id, "duplicate": True, "stale": True, **step}
     with timer.phase("policy"):
         step = orchestrator.next_step(db, session)
+    # a workspace/materialization answer is a material profile change: the
+    # prepared My UNBIFY snapshot refreshes in the background (deduped, so a
+    # burst of answers coalesces into one rebuild)
+    if session.journey_status in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        from ..intelligence import workspace_snapshot as ws_snap
+        ws_snap.request_build(db, session, reason="profile_change")
     latency.record(db, session_id, "response", timer,
                    {"type": step.get("interaction", {}).get("type")})
     db.commit()
@@ -272,11 +278,31 @@ def intelligence_feedback(session_id: str, body: ArtifactFeedback,
         strength=0.9)
     emit(db, session_id, "intelligence.feedback",
          {"kind": body.subjectKind, "answer": body.answer})
+    # feedback enters the artifact fingerprints — the prepared My UNBIFY
+    # snapshot refreshes in the background so the next open reflects it
+    from ..intelligence import workspace_snapshot as ws_snap
+    ws_snap.request_build(db, session, reason="feedback")
     db.commit()
     return {"ok": True}
 
 
 # ---------------- My UNBIFY: product routing + contextual popups ----------
+
+@router.get("/my-unbify/{session_id}")
+def my_unbify_snapshot(session_id: str, data: bool = True,
+                       db: Session = Depends(get_db)):
+    """The prepared My UNBIFY payload in ONE fast read: status + every tile
+    the background build already assembled. This endpoint never generates —
+    a missing snapshot returns `building` and queues the build; a stale one
+    is served immediately while a refresh runs in the background."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "My UNBIFY opens after the story completes")
+    from ..intelligence import workspace_snapshot as ws_snap
+    out = ws_snap.snapshot_state(db, session, include_data=data)
+    db.commit()
+    return {"sessionId": session.id, **out}
+
 
 @router.get("/my-unbify/{session_id}/routes")
 def my_unbify_routes(session_id: str, db: Session = Depends(get_db)):
@@ -361,6 +387,10 @@ def my_unbify_popup(session_id: str, body: PopupAnswer,
     if not my_unbify.apply_popup(db, session, body.popupId, body.optionId):
         raise HTTPException(422, "unknown popup or option")
     out = my_unbify.routes(db, session)
+    # a routing fact reshapes the leverage field, trajectory and field
+    # intelligence — refresh the prepared snapshot in the background
+    from ..intelligence import workspace_snapshot as ws_snap
+    ws_snap.request_build(db, session, reason="popup_answer")
     emit(db, session_id, "myunbify.popup",
          {"popup": body.popupId, "option": body.optionId})
     db.commit()

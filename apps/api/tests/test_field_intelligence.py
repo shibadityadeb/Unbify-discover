@@ -380,6 +380,6 @@ def test_workspace_action_serves_field_intel(db):
     from app.workspace import LIVE_TILES
     assert "whats_changing" in LIVE_TILES
     s = make_session(db, practical=dict(ARCHITECT))
-    out = workspace.action_content(db, s, "whats_changing")
+    out = workspace.build_tile(db, s, "whats_changing")
     assert out["kind"] == "field_intel"
     assert out["headline"] == "What's changing in your field"

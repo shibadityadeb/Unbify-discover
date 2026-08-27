@@ -529,6 +529,12 @@ def acknowledge_transition(db: Session, session: DiscoverSession, target: str) -
         emit(db, session.id, "workspace.entered", {})
     elif statemachine.is_chapter(target) and target != "SELF_DISCOVERY":
         _checkpoint_profile(db, session, f"chapter_start:{target}")
+    if target in ("STORY_COMPLETE", "MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        # prebuild My UNBIFY the moment the state that feeds it exists —
+        # by the time the person opens the workspace, their intelligence
+        # space is already waiting (workspace_snapshot lifecycle)
+        from .intelligence import workspace_snapshot as ws_snap
+        ws_snap.request_build(db, session, reason=f"transition:{target.lower()}")
     return {"ok": True}
 
 

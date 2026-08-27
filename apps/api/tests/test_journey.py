@@ -61,8 +61,16 @@ def test_full_journey(client):
     for retired in ("explore", "position", "gaps", "next_move"):
         assert retired not in action_ids, f"retired tile {retired} resurfaced"
     assert "explore" not in action_ids, "the retired Opportunity Map tile resurfaced"
+    # tiles serve the prepared snapshot: the workspace transition queued the
+    # background build — run it the way the cron worker would, then read
+    from app.db import SessionLocal
+    from app.world import worker
+    with SessionLocal() as s:
+        worker.drain(s)
+        s.commit()
     mp = client.get(f"/v1/workspace/{sid}/actions/opportunities").json()
     assert mp["kind"] == "intelligence"
+    assert mp["snapshot"]["status"] in ("ready", "stale")
 
     # adaptive Questions: one at a time, never a form; answers update the profile
     q = client.post(f"/v1/workspace/{sid}/questions/next").json()
@@ -192,7 +200,7 @@ def test_actions_answer_with_this_persons_evidence_not_advice(client):
 
         # "ai_leverage" now serves the AI Leverage Field: every move must be
         # grounded in this person's own evidence, never generic AI advice
-        ai = workspace.action_content(db, session, "ai_leverage")
+        ai = workspace.build_tile(db, session, "ai_leverage")
         assert ai["kind"] == "ai_leverage"
         moves = ai["now"] + ai["next"] + ai["beyond"]
         assert moves, "the field is built from this person's evidence"

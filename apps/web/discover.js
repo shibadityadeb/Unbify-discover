@@ -922,16 +922,37 @@
     return res.json();
   }
 
+  function fmtAgo(iso) {
+    /* backend timestamps are UTC without a zone suffix */
+    const t = Date.parse(/[zZ+]|GMT/.test(iso) ? iso : iso + "Z");
+    if (!isFinite(t)) return "recently";
+    const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+    if (mins < 2) return "just now";
+    if (mins < 60) return `${mins} minutes ago`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return hrs === 1 ? "an hour ago" : `${hrs} hours ago`;
+    const days = Math.round(hrs / 24);
+    return days === 1 ? "yesterday" : `${days} days ago`;
+  }
+
   function renderWorkspace(scene, ws) {
     /* The workspace is a list that routinely runs past the fold, and it was the
        one renderer that never enabled scrolling — the materialization CTA even
        removes dx-scroll on its way here, so it arrived pinned. */
     stage.classList.add("dx-scroll");
     scene.classList.add("dx-ws");
+    /* The snapshot status is a whisper, never a blocking state: the space
+       already exists — at most it is quietly refreshing behind the person. */
+    const snap = ws.snapshot || {};
+    const snapLine = snap.status === "stale" || snap.status === "building"
+      ? `<p class="ws-snap-updating">Updating from your latest Discover activity…</p>`
+      : (snap.updatedAt
+        ? `<p class="ws-snap-fresh">Updated ${fmtAgo(snap.updatedAt)}</p>` : "");
     scene.innerHTML = `
       <div class="ws-head">
         <p class="ws-kicker">My UNBIFY</p>
         <p class="ws-clarity">Profile clarity · <em>${esc(ws.clarity)}</em></p>
+        ${snapLine}
       </div>
       <div class="ws-tabs">
         <button class="ws-tab active" data-tab="actions">Actions</button>
@@ -1091,6 +1112,57 @@
     h.className = "ws-detail-head";
     h.textContent = d.headline;
     wrap.appendChild(h);
+
+    /* The tiles are served from the prepared snapshot — a stale one renders
+       immediately with a quiet note while the background refresh runs; only
+       a space that has never been built shows the shaped skeleton, polling
+       until the build lands. Never a blocking spinner. */
+    if (d.snapshot && d.snapshot.status === "stale") {
+      const upd = document.createElement("p");
+      upd.className = "ws-snap-updating";
+      upd.textContent = "Updating your space…";
+      wrap.appendChild(upd);
+    }
+    if (d.kind === "building") {
+      const sub = document.createElement("p");
+      sub.className = "dx-support";
+      sub.textContent = d.supportingText || "Preparing your space…";
+      wrap.appendChild(sub);
+      const skel = document.createElement("div");
+      skel.className = "ws-snap-skel";
+      skel.innerHTML = `
+        <div class="dx-skel dx-skel-line w85"></div>
+        <div class="dx-skel dx-skel-line"></div>
+        <div class="dx-skel dx-skel-line w60"></div>
+        <div class="dx-skel" style="height:120px;margin-top:14px;"></div>
+        <div class="dx-skel dx-skel-line w85"></div>
+        <div class="dx-skel dx-skel-line w60"></div>`;
+      wrap.appendChild(skel);
+      let tries = 0;
+      const poll = async () => {
+        if (!body.contains(wrap)) return;           /* user navigated away */
+        tries += 1;
+        let next = null;
+        try { next = await wsApi("/actions/" + d.action); } catch (e) { /* keep polling */ }
+        if (!body.contains(wrap)) return;
+        if (next && next.kind && next.kind !== "building") {
+          showActionDetail(body, ws, next);
+          return;
+        }
+        if (tries < 40) setTimeout(poll, 3000);
+        else {
+          skel.remove();
+          const slow = document.createElement("p");
+          slow.className = "ws-snap-updating";
+          slow.textContent = "Still preparing — check back in a moment.";
+          wrap.appendChild(slow);
+        }
+      };
+      setTimeout(poll, 2500);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
 
     if (d.kind === "edge") {
       renderEdge(wrap, d);

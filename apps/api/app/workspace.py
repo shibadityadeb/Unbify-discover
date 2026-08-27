@@ -294,7 +294,10 @@ def _direction_to_life(d: dict) -> dict:
     }
 
 
-def action_content(db: Session, session: DiscoverSession, action_id: str) -> dict:
+def build_tile(db: Session, session: DiscoverSession, action_id: str) -> dict:
+    """Compute one live tile FRESH — the generation path. Called by the
+    background snapshot build (intelligence/workspace_snapshot.py); the
+    request path reads the prepared snapshot instead (action_content)."""
     if action_id == "edge":
         # the signature artifact: pattern + combination + AI + market, all
         # evidence-backed (intelligence/edge.py)
@@ -340,6 +343,22 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
                 "supportingText": "Current evidence, checked now — nothing "
                                   "here is claimed without a source.",
                 **out}
+    raise ValueError(f"not a live tile: {action_id}")
+
+
+def action_content(db: Session, session: DiscoverSession, action_id: str) -> dict:
+    if action_id in LIVE_TILES:
+        # PAGE LOAD = READ. The live tiles serve the prepared snapshot; the
+        # expensive generation (LLM, market evidence, ranking) happened in a
+        # background build when the profile last changed. Only a session that
+        # has never had a snapshot sees a building shell — and the read
+        # itself queued the build.
+        from .intelligence import workspace_snapshot as ws_snap
+        served = ws_snap.serve_tile(db, session, action_id)
+        if served is not None:
+            return served
+        ws_snap.request_build(db, session, reason="tile_missing")
+        return ws_snap.building_shell(action_id)
     lives = _latest_lives(db, session)
     dims = session.dimensions or {}
     resonant = (session.practical_context or {}).get("resonant_life")
@@ -418,10 +437,16 @@ def workspace_summary(db: Session, session: DiscoverSession) -> dict:
     ranked = rank_actions(db, session, actions)
     from . import my_unbify
     routing = my_unbify.routes(db, session)
+    # opening the workspace is the return-visit checkpoint (§28): if the
+    # prepared snapshot is missing or stale this read queues the background
+    # build, so tiles are ready (or refreshing) before anyone clicks one
+    from .intelligence import workspace_snapshot as ws_snap
+    snapshot = ws_snap.snapshot_state(db, session)
     return {
         "type": "workspace",
         "headline": "My UNBIFY",
         "clarity": profile_clarity(session),
+        "snapshot": snapshot,
         # the activation layer: which UNBIFY capability matters now, and the
         # one question (if any) that would sharpen the answer
         "myUnbify": routing,

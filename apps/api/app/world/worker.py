@@ -173,12 +173,19 @@ def _run_live_market_sweep(db: Session, job: IntelligenceJob) -> dict:
     return run_live_market_sweep(db, job)
 
 
+def _run_workspace_build(db: Session, job: IntelligenceJob) -> dict:
+    # lazy for the same reason as the sweep
+    from ..intelligence.workspace_snapshot import run_workspace_build
+    return run_workspace_build(db, job)
+
+
 HANDLERS = {
     "targeted_refresh": run_targeted_refresh,
     "deep_refresh": run_targeted_refresh,
     "normalize_dataset": run_normalize_dataset,
     "domain_enrichment": run_domain_enrichment,
     "live_market_sweep": _run_live_market_sweep,
+    "workspace_build": _run_workspace_build,
 }
 
 

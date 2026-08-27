@@ -233,6 +233,11 @@ def cascade_invalidate(db: Session, session: DiscoverSession, construct: str) ->
         counters["lives_generated"] = False   # regenerate with corrected state
         invalidated.append("lives_generated_flag")
     session.counters = counters
+    # a correction is the strongest kind of profile change — the prepared
+    # My UNBIFY snapshot rebuilds in the background (no-op pre-workspace)
+    from .intelligence import workspace_snapshot as ws_snap
+    if ws_snap.request_build(db, session, reason="correction") is not None:
+        invalidated.append("workspace_snapshot")
     return invalidated
 
 

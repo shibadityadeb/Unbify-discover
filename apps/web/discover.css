@@ -1393,6 +1393,14 @@ body.dx-busy-on { cursor: progress; }
 .dx-skel-line.w85 { width: 85%; }
 @media (prefers-reduced-motion: reduce) { .dx-skel::after { animation: none; } }
 
+/* snapshot lifecycle: the space already exists — freshness is a whisper */
+.ws-snap-fresh, .ws-snap-updating {
+  margin: 4px 0 0; font-size: .78rem; letter-spacing: .02em;
+  color: rgba(74, 56, 30, .55);
+}
+.ws-snap-updating { font-style: italic; }
+.ws-snap-skel { margin-top: 16px; }
+
 /* mobile: the grid collapses to one column in priority (= DOM) order (§10) */
 @media (max-width: 700px) {
   .dx-mat-columns { grid-template-columns: 1fr; gap: 14px; }
