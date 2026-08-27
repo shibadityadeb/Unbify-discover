@@ -2573,6 +2573,104 @@
     return s;
   }
 
+  /* ---- presentation layer: content-aware components (docs/dynamic-
+     intelligence-ui.md). The payload decides WHAT exists; these decide only
+     how much room each piece earns. Nothing here invents or reorders
+     intelligence — weight comes from the content already present. ---- */
+
+  /* a section that fails to build collapses to a small honest note instead
+     of a broken empty card — the rest of the page stays intact */
+  function matSafe(place, build) {
+    try { build(); } catch (e) {
+      const s = document.createElement("section");
+      s.className = "dx-mat-sec dx-close-sec dx-mat-error slim";
+      s.innerHTML = `<p class="dx-mat-error-line">This part isn't available right now.
+        The rest of your Discover space is still intact.</p>`;
+      place(s);
+    }
+  }
+
+  /* importance → layout span, from the content itself: a grid with many
+     entries earns the full row; a thin list stays a column */
+  function matWeigh(section, count) {
+    if (count >= 4) section.classList.add("wide");
+    return section;
+  }
+
+  /* the uncertainty list: one compact row per unknown, first few visible,
+     the rest behind an accessible "Show N more" (§6) */
+  function unknownRow(label, why) {
+    const row = document.createElement("div");
+    row.className = "dx-mat-gap";
+    row.innerHTML = `<p class="dx-gap-label">${esc(label)}</p>
+      <p class="dx-gap-why">${esc(why)}</p>`;
+    const whyEl = row.querySelector(".dx-gap-why");
+    whyEl.tabIndex = 0;
+    whyEl.setAttribute("role", "button");
+    whyEl.setAttribute("aria-expanded", "false");
+    const openIt = () => { whyEl.classList.add("open"); whyEl.setAttribute("aria-expanded", "true"); };
+    whyEl.addEventListener("click", openIt);
+    whyEl.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openIt(); } });
+    return row;
+  }
+
+  function unknownList(items, limit = 4) {
+    const list = document.createElement("div");
+    list.className = "dx-mat-gaps";
+    items.slice(0, limit).forEach(g => list.appendChild(unknownRow(g.label, g.why)));
+    if (items.length > limit) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "dx-mat-more";
+      more.textContent = `Show ${items.length - limit} more`;
+      more.setAttribute("aria-expanded", "false");
+      more.addEventListener("click", () => {
+        items.slice(limit).forEach(g => list.appendChild(unknownRow(g.label, g.why)));
+        more.remove();
+      });
+      list.appendChild(more);
+    }
+    return list;
+  }
+
+  /* the market component's three honest states (§7/§18): verified numbers
+     with provenance, visible-but-weak readings, or a deliberately small
+     "not enough verified evidence yet" — never a large blank card */
+  function marketBlock(m) {
+    const readings = m.readings || [];
+    if (!readings.length) {
+      const s = document.createElement("section");
+      s.className = "dx-mat-sec dx-close-sec slim";
+      s.innerHTML = `<h3 class="dx-mat-h">Market evidence</h3>
+        <p class="dx-mkt-none">Not enough verified evidence yet.</p>
+        <p class="dx-mkt-none-why">${esc(m.note ||
+          "We're leaving this open rather than pretending we know more than we do.")}</p>`;
+      return s;
+    }
+    const s = matSection(m.heading || "What the market says",
+                         m.occupation ? `For ${m.occupation}.` : null);
+    const usable = readings.filter(r => r.usable);
+    if (!usable.length) s.classList.add("limited");
+    if (m.note) {
+      const n = document.createElement("p");
+      n.className = "dx-mkt-abstain";
+      n.textContent = m.note;
+      s.appendChild(n);
+    }
+    readings.forEach(r => {
+      const row = document.createElement("div");
+      row.className = "dx-mkt-row" + (r.usable ? " usable" : "");
+      const prov = `${r.sourceCount} source${r.sourceCount === 1 ? "" : "s"}` +
+        (r.freshnessDays !== null && r.freshnessDays !== undefined ? ` · ${r.freshnessDays}d old` : "");
+      row.innerHTML = `
+        <div class="dx-mkt-head"><span class="dx-mkt-label">${esc(r.label)}</span>
+          <span class="dx-mkt-verdict">${esc(r.reading || "not enough evidence to say")}</span></div>
+        <p class="dx-mkt-prov">${esc(prov)}${r.sources && r.sources.length ? " · " + esc(r.sources.join(", ")) : ""}</p>`;
+      s.appendChild(row);
+    });
+    return s;
+  }
+
   /* The operator probe: one question at a time, in a modal, each answer
      re-routing the surfaces immediately so the questions visibly do work. */
   function openProbe(step, readOut, paintSurfaces, cta) {
@@ -2737,6 +2835,7 @@
     const place = sec => cols.appendChild(sec);
 
     /* YOUR PICTURE */
+    matSafe(place, () => {
     const pos = it.position || {};
     if ((pos.context || []).length || (pos.evidence || []).length) {
       const s = matSection(pos.heading || "Where you stand");
@@ -2759,8 +2858,10 @@
       }
       place(s);
     }
+    });
 
     /* CAPABILITIES */
+    matSafe(place, () => {
     if ((it.capabilities || []).length) {
       const s = matSection("What you can actually do", "Each one, and what in your answers backs it up.");
       const grid = document.createElement("div");
@@ -2776,10 +2877,12 @@
         grid.appendChild(card);
       });
       s.appendChild(grid);
-      place(s);
+      place(matWeigh(s, it.capabilities.length));
     }
+    });
 
     /* YOUR LEVERAGE */
+    matSafe(place, () => {
     if ((it.leverage || []).length) {
       const s = matSection("What you already have", "You're not starting from nothing.");
       const grid = document.createElement("div");
@@ -2794,24 +2897,19 @@
         grid.appendChild(card);
       });
       s.appendChild(grid);
-      place(s);
+      place(matWeigh(s, it.leverage.length));
     }
+    });
 
-    /* WHAT IS STILL MISSING */
+    /* WHAT IS STILL MISSING — a compact uncertainty list, never a wall (§6) */
+    matSafe(place, () => {
     if ((it.gaps || []).length) {
       const s = matSection("What we still don't know", "Not things you're bad at — things we haven't asked yet.");
-      const list = document.createElement("div");
-      list.className = "dx-mat-gaps";
-      it.gaps.forEach(g => {
-        const row = document.createElement("div");
-        row.className = "dx-mat-gap";
-        row.innerHTML = `<p class="dx-gap-label">${esc(g.label)}</p>
-          <p class="dx-gap-why">${esc(g.why)}</p>`;
-        list.appendChild(row);
-      });
-      s.appendChild(list);
+      s.classList.add("compact");
+      s.appendChild(unknownList(it.gaps));
       place(s);
     }
+    });
 
     /* DIRECTIONS + their experiments — withheld on this page. Chapter IV is the
        audit; recommending roles here was the page trying to conclude something
@@ -2922,6 +3020,7 @@
        supports. Role directions are absent by design for this audience. */
     const v = it.venture;
     if (v) {
+      matSafe(place, () => {
       if ((v.strengths || []).length) {
         const s = matSection(v.heading || "What you're actually strong at", v.supportingText);
         const grid = document.createElement("div");
@@ -2936,59 +3035,33 @@
           grid.appendChild(card);
         });
         s.appendChild(grid);
-        place(s);
+        place(matWeigh(s, v.strengths.length));
       }
+      });
+      matSafe(place, () => {
       if ((v.thinSpots || []).length) {
         const s = matSection("Where you're exposed",
                              "Not failings — things we haven't seen yet that change what you should do next.");
-        const list = document.createElement("div");
-        list.className = "dx-mat-gaps";
-        v.thinSpots.forEach(t => {
-          const row = document.createElement("div");
-          row.className = "dx-mat-gap";
-          row.innerHTML = `<p class="dx-gap-label">${esc(t.label)}</p>
-            <p class="dx-gap-why">${esc(t.why)}</p>`;
-          list.appendChild(row);
-        });
-        s.appendChild(list);
+        s.classList.add("compact");
+        s.appendChild(unknownList(v.thinSpots));
         place(s);
       }
-      const m = v.market;
-      if (m) {
-        const s = matSection(m.heading, m.occupation ? `For ${m.occupation}.` : null);
-        if (m.note) {
-          const n = document.createElement("p");
-          n.className = "dx-mkt-abstain";
-          n.textContent = m.note;
-          s.appendChild(n);
-        }
-        /* the numbers stay visible even when they are not strong enough to be
-           stated as fact — hiding them would make the abstention unverifiable */
-        (m.readings || []).forEach(r => {
-          const row = document.createElement("div");
-          row.className = "dx-mkt-row" + (r.usable ? " usable" : "");
-          const prov = `${r.sourceCount} source${r.sourceCount === 1 ? "" : "s"}` +
-            (r.freshnessDays !== null && r.freshnessDays !== undefined ? ` · ${r.freshnessDays}d old` : "");
-          row.innerHTML = `
-            <div class="dx-mkt-head"><span class="dx-mkt-label">${esc(r.label)}</span>
-              <span class="dx-mkt-verdict">${esc(r.reading || "not enough evidence to say")}</span></div>
-            <p class="dx-mkt-prov">${esc(prov)}${r.sources && r.sources.length ? " · " + esc(r.sources.join(", ")) : ""}</p>`;
-          s.appendChild(row);
-        });
-        place(s);
-      }
+      });
+      /* the numbers stay visible even when they are not strong enough to be
+         stated as fact — and an empty market never reserves a full card */
+      matSafe(place, () => { if (v.market) place(marketBlock(v.market)); });
     }
 
-    /* EXPLORE — the opt-in. Nothing is recommended until the person asks. */
+    /* EXPLORE — the opt-in. Nothing is recommended until the person asks.
+       It now lives inside the compact closing area (§20) rather than
+       floating above a dead zone; the surfaces it paints appear here too. */
+    let exploreBtn = null, exploreNote = null, readOut = null, surfaces = null;
     if (it.explore) {
-      const s = document.createElement("section");
-      s.className = "dx-mat-sec dx-close-sec dx-explore";
-      s.innerHTML = `<p class="dx-explore-note">${esc(it.explore.note || "")}</p>`;
-      const surfaces = document.createElement("div");
+      exploreNote = it.explore.note || "";
+      surfaces = document.createElement("div");
       surfaces.className = "dx-surfaces";
-      const readOut = document.createElement("p");
+      readOut = document.createElement("p");
       readOut.className = "dx-explore-read";
-
       const paintSurfaces = list => {
         surfaces.innerHTML = "";
         (list || []).forEach(x => {
@@ -3003,23 +3076,16 @@
           surfaces.appendChild(card);
         });
       };
-
-      const btn = document.createElement("button");
-      btn.className = "dx-pill dx-explore-cta";
-      btn.textContent = it.explore.cta || "Explore something interesting for you →";
-      s.appendChild(btn);
-      s.appendChild(readOut);
-      s.appendChild(surfaces);
-      scene.appendChild(s);
-
+      exploreBtn = document.createElement("button");
+      exploreBtn.className = "dx-pill dx-explore-cta";
+      exploreBtn.textContent = it.explore.cta || "Explore something interesting for you →";
       if (it.explore.read) readOut.textContent = it.explore.read;
       paintSurfaces(it.explore.surfaces);
-
-      btn.addEventListener("click", () => {
-        if (it.explore.next) openProbe(it.explore.next, readOut, paintSurfaces, btn);
-        else { btn.classList.add("picked"); btn.textContent = "Answered"; }
+      exploreBtn.addEventListener("click", () => {
+        if (it.explore.next) openProbe(it.explore.next, readOut, paintSurfaces, exploreBtn);
+        else { exploreBtn.classList.add("picked"); exploreBtn.textContent = "Answered"; }
       });
-      if (!it.explore.next) { btn.textContent = "Answered"; btn.classList.add("picked"); }
+      if (!it.explore.next) { exploreBtn.textContent = "Answered"; exploreBtn.classList.add("picked"); }
     }
 
     /* PRODUCT ROUTES — also withheld here for the same reason */
@@ -3043,10 +3109,24 @@
       scene.appendChild(s);
     });
 
+    /* the closing area: intentional and compact — a rule, one line, the
+       ways forward side by side. No dead zone (§20). */
+    const close = document.createElement("section");
+    close.className = "dx-mat-sec dx-close-sec dx-mat-close";
+    close.innerHTML = `<span class="dx-mat-close-rule" aria-hidden="true"></span>
+      <p class="dx-mat-close-note">There's more to uncover.</p>` +
+      (exploreNote ? `<p class="dx-explore-note">${esc(exploreNote)}</p>` : "");
+    const acts = document.createElement("div");
+    acts.className = "dx-mat-close-acts";
+    if (exploreBtn) acts.appendChild(exploreBtn);
     const cta = document.createElement("button");
     cta.className = "dx-commit ready dx-close-cta";
     cta.textContent = it.cta || "Enter your Discover space →";
-    scene.appendChild(cta);
+    acts.appendChild(cta);
+    close.appendChild(acts);
+    if (readOut) close.appendChild(readOut);
+    if (surfaces) close.appendChild(surfaces);
+    scene.appendChild(close);
 
     const io = new IntersectionObserver(entries => {
       entries.forEach(e => { if (e.isIntersecting) e.target.classList.add("in"); });
