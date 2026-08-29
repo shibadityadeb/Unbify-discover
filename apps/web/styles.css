@@ -165,7 +165,9 @@ body {
 .upright { position: absolute; left: 0; top: 0; }
 .upright.cw  { animation: rotCW  var(--dur) linear infinite; }
 .upright.ccw { animation: rotCCW var(--dur) linear infinite; }
-.unrot { transform: rotate(calc(-1 * var(--a0))); }
+.unrot { transform: rotate(calc(-1 * var(--a0))); transition: opacity .6s ease; }
+/* while a travelling node crosses the hero copy it dims to a ghost (set from JS) */
+.unrot.veiled { opacity: .08; }
 
 .img-node {
   position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
@@ -367,6 +369,11 @@ body.cta-hover .p-dot { animation-duration: 2.2s; }
 }
 .scroll-hint svg { width: 14px; }
 .scroll-hint:hover { border-color: rgba(200,150,84,.95); }
+/* below ~850px viewport height the centered hero column reaches the chevron's
+   ground and the sign-in pill would sit on top of it — the hint bows out */
+@media (max-height: 860px) {
+  .scroll-hint { display: none; }
+}
 
 /* ---------- intro helpers ---------- */
 .intro-el { opacity: 0; animation: softIn 1s ease var(--d, 2s) both; }
@@ -605,7 +612,6 @@ body.arrived .ch-back { opacity: .65; transition: opacity 1.2s ease 2.8s; }
   .brand-img { height: 40px; }
   .cta-wrap { width: 180px; height: 180px; }
   .ch-portrait { width: 90vw; left: -14vw; opacity: .6; }
-  .ch-copy { left: 10vw; right: 10vw; }
   .pager { left: 24px; bottom: 24px; }
 }
 
@@ -1289,6 +1295,34 @@ body.enter-ch4 .ch4-focus-wash { opacity: 1; transition: opacity 1.2s ease .6s; 
   .ch4-cue { margin-top: 18px; }
 }
 
+/* ---------- chapter artwork on stacked/portrait screens ---------- */
+/* The chapter canvases are wide 16:9 scenes: the sage on one side, open
+   space for the copy on the other. Below 980px the copy column covers the
+   full width, and an edge-pinned crop shows only the artwork's emptiest
+   slice (or beheads the figure). Here the artwork becomes a soft backdrop:
+   cover the viewport, aim the crop at the figure, quiet it so the words
+   stay first — ch2/ch3 already fade to .45, ch1/ch4 join them. */
+@media (max-width: 980px) {
+  .ch-art img {
+    width: 100%; height: 100%;
+    object-fit: cover; object-position: 24% center;
+    -webkit-mask-image: none; mask-image: none;
+    opacity: .45;
+  }
+  .ch2-img { object-position: 68% center; }
+  .ch3-img { object-position: 66% center; }
+  .ch4-img { --imgO: .45; object-position: 27% center; }
+  /* the copy joins the centered single-column layout with the other chapters */
+  .ch-copy { left: 10vw; right: 10vw; }
+  /* the vertical menu/map column sat on the CHAPTER kicker — ride top-right */
+  .ch-nav { flex-direction: row; left: auto; right: 18px; top: 20px; gap: 10px; }
+  .ch-nav-btn { width: 42px; height: 42px; }
+  /* a warm glow behind each glyph keeps the copy legible over the artwork */
+  .ch-copy, .ch2-copy, .ch3-copy, .ch4-copy {
+    text-shadow: 0 1px 14px rgba(250,243,230,.9), 0 0 30px rgba(250,243,230,.65);
+  }
+}
+
 @media (max-height: 700px) {
   .ch4-copy { transform: translateY(-46%); }
   .ch2-copy { transform: translateY(-48%); }
@@ -1450,7 +1484,7 @@ html { overflow-x: hidden; }
   .ch2-micro { max-width: 300px; }
   .ch-brand { top: 18px; left: 18px; }
   .ch-brand .brand-img { height: 36px; }
-  .ch-nav { left: 18px; top: 96px; }
+  .ch-nav { left: auto; right: 16px; top: 18px; }
   .ch-back { left: 18px; bottom: 20px; }
   .ch-cue { bottom: 20px; }
   .ov-close { top: 20px; right: 18px; }
@@ -1788,4 +1822,6 @@ body.ovv-leave .ovv-cue, body.ovv-leave .ovv-back {
   .ovv-cards { grid-template-columns: 1fr; width: min(30rem, 100%); }
   .ovv-head { margin-top: 8vh; }
   .ovv-lede br { display: none; }
+  /* the head scrolls straight over the artwork here — quiet the image */
+  .ovv-img { opacity: .55; }
 }

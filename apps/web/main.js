@@ -73,6 +73,29 @@
     tx = (e.clientX / window.innerWidth - 0.5) * 2;
     ty = (e.clientY / window.innerHeight - 0.5) * 2;
   });
+  /* travelling nodes vs hero copy: every lap the orbiting portraits cross the
+     centered text column — while one overlaps a line, its wrapper fades back
+     (.veiled) so the words stay clean, then it returns on the far side */
+  const travellers = Array.from(document.querySelectorAll(".orbit-system .img-node"))
+    .map(fig => ({ fig, wrap: fig.closest(".unrot") }))
+    .filter(t => t.wrap);
+  const heroCopy = Array.from(document.querySelectorAll(
+    ".hero-inner .kicker, .hero-inner .headline, .hero-inner .purpose, " +
+    ".hero-inner .support, .hero-inner .promise, .hero-inner .have-audit"
+  ));
+  function updateNodeVeils() {
+    travellers.forEach(({ fig, wrap }) => {
+      const n = fig.getBoundingClientRect();
+      const hit = heroCopy.some(el => {
+        const t = el.getBoundingClientRect();
+        return n.left < t.right + 8 && n.right > t.left - 8 &&
+               n.top < t.bottom + 8 && n.bottom > t.top - 8;
+      });
+      wrap.classList.toggle("veiled", hit);
+    });
+  }
+
+  let veilTick = 0;
   (function raf() {
     cx += (tx - cx) * 0.045;
     cy += (ty - cy) * 0.045;
@@ -80,6 +103,7 @@
       introPlx.forEach(({ el, f }) => {
         el.style.translate = (cx * f) + "px " + (cy * f) + "px";
       });
+      if (++veilTick % 10 === 0) updateNodeVeils();
     } else {
       chPlx.forEach(({ el, f }) => {
         el.style.translate = (cx * f) + "px " + (cy * f) + "px";
