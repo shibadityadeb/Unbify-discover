@@ -139,7 +139,8 @@ def _facts_fingerprint(session: DiscoverSession) -> str:
     return hashlib.sha256(_json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def _latest_lives(db: Session, session: DiscoverSession, refresh: bool = False) -> list[dict]:
+def _latest_lives(db: Session, session: DiscoverSession, refresh: bool = False,
+                  gen: dict | None = None) -> list[dict]:
     # opportunities change when evidence changes: a map cached before new
     # professional facts arrived must not be silently re-served (new snapshot
     # instead — old snapshots stay persisted, never mutated)
@@ -151,7 +152,7 @@ def _latest_lives(db: Session, session: DiscoverSession, refresh: bool = False) 
         rec_set = None
         if _settings.world_intelligence_enabled:
             from .world.matching import recommend as world_recommend
-            rec_set = world_recommend(db, session)
+            rec_set = world_recommend(db, session, gen=gen)
         if rec_set is None:
             candidates = retrieve_candidates(db, session)
             rec_set = rank_and_persist(db, session, candidates)
@@ -166,6 +167,11 @@ def _latest_lives(db: Session, session: DiscoverSession, refresh: bool = False) 
         pc["_lives_fingerprint"] = _facts_fingerprint(session)
         session.practical_context = pc
     return (session.practical_context or {}).get("_lives", [])
+
+
+def _written_experiment(opp: Opportunity) -> str:
+    from .actions import _written_step
+    return _written_step({"name": opp.title, "pathway": opp.pathway_type})
 
 
 def _life_payload(opp: Opportunity, item: RecommendationItem) -> dict:
@@ -190,8 +196,9 @@ def _life_payload(opp: Opportunity, item: RecommendationItem) -> dict:
         "whyThis": [{"factor": k.replace("fit:", "").replace("_", " "), "value": round(v, 2)}
                     for k, v in sorted(factors.items(), key=lambda kv: -abs(kv[1]))
                     if not k.startswith("_")][:5],
-        "firstExperiment": f"Give {opp.title} two honest hours this week: " +
-                           (opp.skill_gaps[0] if opp.skill_gaps else "sketch the first concrete step") + ".",
+        # the experiment follows the opportunity's own pathway shape — never
+        # the one-size "two honest hours" sentence (V5 §23)
+        "firstExperiment": _written_experiment(opp),
         "skillGaps": opp.skill_gaps,
     }
 
@@ -218,28 +225,18 @@ def available_actions(session: DiscoverSession) -> list[dict]:
          "hint": "Discovered from your capabilities, backed by live market evidence"},
         {"id": "trajectory", "label": "My AI trajectory",
          "hint": "Is what you already do gaining value in the AI economy?"},
-        {"id": "position", "label": "Analyze my current professional position", "hint": "Fit, friction, leverage, optionality"},
-        {"id": "explore", "label": "Explore my possibilities", "hint": "Your ranked Opportunity Map"},
-        {"id": "next_move", "label": "My best next move", "hint": "One high-value step, this week"},
-        {"id": "test_direction", "label": "Test a direction", "hint": "A small, low-risk experiment"},
-        {"id": "gaps", "label": "What am I missing?", "hint": "Skill and evidence gaps that matter"},
     ]
     from .professional import current_status
     if (current_status(session) or "").startswith("employed"):
         actions.append({"id": "improve", "label": "Improve where I am", "hint": "Leverage without leaving"})
-    if est("domain_expertise") > 0.15:
-        actions.append({"id": "expertise_income", "label": "Turn my expertise into income", "hint": "Consulting and service leverage"})
-    if est("implementation_affinity") > 0.15 or est("originality") > 0.2:
-        actions.append({"id": "build", "label": "Build something", "hint": "Builder-path possibilities"})
     actions.append({"id": "whats_changing", "label": "See what's changing in my field",
                     "hint": "Current evidence, checked now"})
-    actions.append({"id": "transfer", "label": "Where my experience transfers",
-                    "hint": "Capability overlap against the live map"})
+    actions.append({"id": "ai_leverage", "label": "What AI unlocks for you",
+                    "hint": "See how your experience could work differently with AI"})
     if (session.practical_context or {}).get("commercial_evidence") or \
             (session.practical_context or {}).get("freelance_experience"):
         actions.append({"id": "independent_paths", "label": "Look for independent paths",
                         "hint": "Contracting, services, practice"})
-    actions.append({"id": "ai_leverage", "label": "AI leverage", "hint": "Multiply what you already do"})
     actions.append({"id": "compare", "label": "Compare paths", "hint": "Two futures, side by side"})
     return actions
 
@@ -247,9 +244,11 @@ def available_actions(session: DiscoverSession) -> list[dict]:
 # actions whose value depends on CURRENT world evidence go through the
 # real-time pipeline: freshness check → targeted refresh if needed → rerank
 LIVE_ACTIONS = {
-    "whats_changing": ("whats_changing", "What's changing in your field"),
+    # "whats_changing" left this set: it is served by the Field Intelligence
+    # engine (intelligence/field_intel.py) — see action_content
     "active_now": ("active_now", "What the market is rewarding right now"),
-    "transfer": ("transfer", "Where your experience transfers"),
+    # "transfer" left this set: it now serves the ranked long list directly
+    # (fast, batched, no blocking refresh) — see action_content
     "independent_paths": ("independent_work", "Independent paths worth examining"),
 }
 
@@ -295,7 +294,10 @@ def _direction_to_life(d: dict) -> dict:
     }
 
 
-def action_content(db: Session, session: DiscoverSession, action_id: str) -> dict:
+def build_tile(db: Session, session: DiscoverSession, action_id: str) -> dict:
+    """Compute one live tile FRESH — the generation path. Called by the
+    background snapshot build (intelligence/workspace_snapshot.py); the
+    request path reads the prepared snapshot instead (action_content)."""
     if action_id == "edge":
         # the signature artifact: pattern + combination + AI + market, all
         # evidence-backed (intelligence/edge.py)
@@ -310,79 +312,60 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
         return {"kind": "intelligence", "headline": "Your AI opportunity radar",
                 **out}
     if action_id == "trajectory":
-        # profile growth: are THIS person's capabilities gaining value?
-        from .intelligence import profile_growth
-        out = profile_growth.analyze(db, session)
-        return {"kind": "profile_growth", "headline": "Your AI trajectory", **out}
-    lives = _latest_lives(db, session, refresh=(action_id == "explore"))
+        # My AI Trajectory: the consequence of actually using the AI leverage
+        # — four horizons over the existing intelligence, typed by continuity
+        # and intent (amplify / extend / transform), never a career ladder
+        from .intelligence import trajectory
+        out = trajectory.horizons(db, session)
+        return {"kind": "trajectory", "headline": "My AI Trajectory",
+                "supportingText": "If you use that leverage, here is where "
+                                  "it could take you.",
+                **out}
+    if action_id == "ai_leverage":
+        # the AI Leverage Field replaces "where my experience transfers":
+        # given what this person already does, what could they do differently
+        # with AI — task-level, human-primary where judgment lives, with an
+        # implementation mode and a need-first product route per move
+        from .intelligence import ai_leverage
+        out = ai_leverage.field(db, session)
+        return {"kind": "ai_leverage", "headline": "What AI unlocks for you",
+                "supportingText": "See how your experience could work "
+                                  "differently with AI.",
+                **out}
+    if action_id == "whats_changing":
+        # Field Intelligence: what is changing in the professional world this
+        # person operates in — every claim source-backed, every trend
+        # baselined, relevance computed against their own profile
+        from .intelligence import field_intel
+        out = field_intel.brief(db, session)
+        return {"kind": "field_intel",
+                "headline": "What's changing in your field",
+                "supportingText": "Current evidence, checked now — nothing "
+                                  "here is claimed without a source.",
+                **out}
+    raise ValueError(f"not a live tile: {action_id}")
+
+
+def action_content(db: Session, session: DiscoverSession, action_id: str) -> dict:
+    if action_id in LIVE_TILES:
+        # PAGE LOAD = READ. The live tiles serve the prepared snapshot; the
+        # expensive generation (LLM, market evidence, ranking) happened in a
+        # background build when the profile last changed. Only a session that
+        # has never had a snapshot sees a building shell — and the read
+        # itself queued the build.
+        from .intelligence import workspace_snapshot as ws_snap
+        served = ws_snap.serve_tile(db, session, action_id)
+        if served is not None:
+            return served
+        ws_snap.request_build(db, session, reason="tile_missing")
+        return ws_snap.building_shell(action_id)
+    lives = _latest_lives(db, session)
     dims = session.dimensions or {}
     resonant = (session.practical_context or {}).get("resonant_life")
     primary = next((l for l in lives if l["key"] == resonant), lives[0] if lives else None)
 
-    if action_id == "position":
-        from .professional import get_position, current_status
-        prof = get_position(session)
-        status = current_status(session) or "not yet shared"
-        # circumstances are not preferences: time, money and location describe the
-        # situation someone is in, so reading them as "your work fits best where
-        # scraps of time matter" is nonsense dressed as insight
-        from .actions import CIRCUMSTANCE_DIMS
-        tops = sorted(((d, v) for d, v in dims.items() if d not in CIRCUMSTANCE_DIMS),
-                      key=lambda kv: -abs(kv[1].get("estimate", 0)) * kv[1].get("confidence", 0))[:2]
-        friction = next((c for c in (session.contradictions or [])), None)
-        unknown = sorted(((d, v.get("confidence", 0)) for d, v in dims.items() if v.get("confidence", 0) < 0.3),
-                         key=lambda x: x[1])[:2]
-        # the extractor writes the string "None" when it finds no industry, and
-        # that was being printed verbatim: "employed, in AI automation (None)."
-        def _real(v):
-            return v if v and str(v).strip().lower() not in ("none", "null", "unknown") else None
-        domain, industry = _real(prof.get("domain")), _real(prof.get("industry"))
-        items = [
-            f"Current position — {status}" + (f", in {domain}" if domain else "") +
-            (f" ({industry})" if industry else "") + ".",
-        ]
-        if tops:
-            d, v = tops[0]
-            items.append(f"Alignment — your work fits best where {dim_phrase(d, v.get('estimate', 0))} matters; that pattern held across chapters.")
-        if friction:
-            items.append(f"Friction — the pull between {dim_phrase(friction['dim'], 1)} and {dim_phrase(friction['dim'], -1)} shapes what roles will wear on you.")
-        if prof.get("activities"):
-            items.append(f"Leverage — repeated exposure to {', '.join(prof['activities'][:3])} is compounding, whether or not your title says so.")
-        else:
-            items.append("Leverage — answer the professional questions and this section sharpens considerably.")
-        items.append("Transferability — your evidence spans more than one function, which creates more options than a single-track profile.")
-        items.append("Optionality — see 'Explore my possibilities' for the paths this position realistically opens.")
-        if unknown:
-            items.append(f"Still unknown — we have little evidence on {dim_phrase(unknown[0][0], 1)}; we'd rather ask than guess.")
-        return {"kind": "list", "headline": "Your professional position", "items": items,
-                "note": "Analysis, not a verdict — it updates as your evidence does."}
     if action_id in LIVE_ACTIONS:
         return live_analysis(db, session, action_id)
-    if action_id == "explore":
-        from . import explore as _explore
-        wide = _explore.possibilities(db, session)
-        return {"kind": "map", "headline": "Your Opportunity Map",
-                "supportingText": "Three credible futures — explainable, none of them destiny.",
-                "lives": lives,
-                # the long list: every direction we can rank, each with its AI
-                # posture and an honest demand cell rather than a fabricated one
-                "possibilities": wide.get("items", []),
-                "rankedBy": wide.get("rankedBy"),
-                "demandCoverage": wide.get("demandCoverage"),
-                "honesty": wide.get("honesty")}
-    if action_id == "next_move" and primary:
-        from . import actions as _actions
-        return _actions.next_move(db, session, primary)
-    if action_id == "test_direction" and primary:
-        from . import explore as _explore
-        plan = _explore.direction_test(db, session, primary)
-        return {"kind": "plan", "headline": "Test a direction",
-                "title": f"One week toward {primary['name']}",
-                "plan": plan,
-                "note": "Small enough to be safe. Real enough to produce evidence."}
-    if action_id == "gaps":
-        from . import actions as _actions
-        return _actions.gaps(db, session, primary, dims)
     if action_id == "improve":
         tops = sorted(dims.items(), key=lambda kv: -abs(kv[1].get("estimate", 0)) * kv[1].get("confidence", 0))[:2]
         items = [f"Your {dim_phrase(d, v.get('estimate', 0))} is under-used where you are — name one place it could run freer."
@@ -390,15 +373,6 @@ def action_content(db: Session, session: DiscoverSession, action_id: str) -> dic
         items.append("Fix one broken process end-to-end without being asked. Quiet leverage compounds.")
         return {"kind": "list", "headline": "Improve where I am", "items": items,
                 "note": "Position often beats motion."}
-    if action_id == "expertise_income":
-        from . import actions as _actions
-        return _actions.expertise_income(db, session, lives)
-    if action_id == "build":
-        from . import actions as _actions
-        return _actions.build_something(db, session, lives)
-    if action_id == "ai_leverage":
-        from . import actions as _actions
-        return _actions.ai_leverage(db, session, dims)
     if action_id == "compare" and len(lives) >= 2:
         return {"kind": "compare", "headline": "Compare paths",
                 "a": lives[0], "b": lives[1],
@@ -415,21 +389,11 @@ NOT_YET = {
                 "have {n} so far.",
                 "Answering a few more questions widens the map — the second direction is "
                 "what makes a comparison mean anything."),
-    "explore": ("Your Opportunity Map",
-                "The map ranks directions against your evidence, and there isn't enough "
-                "of it yet to rank anything responsibly.",
-                "The Questions tab has the ones that would move this most."),
-    "test_direction": ("Test a direction",
-                       "An experiment has to test a specific direction, and none is "
-                       "settled enough yet to be worth a week of your time.",
-                       "Pick a direction on the map first, then this becomes concrete."),
-    "next_move": ("My best next move",
-                  "A next move is only useful if it points somewhere. We don't have a "
-                  "direction firm enough to aim at yet.",
-                  "A few more answers and this turns into one specific step."),
-    "build": ("Build something",
-              "We can't yet see which builder path fits you rather than any builder.",
-              "The questions about time, money and risk are the ones that decide this."),
+    "ai_leverage": ("What AI unlocks for you",
+                    "The field is built from what you actually do, and we don't "
+                    "hold enough of that evidence yet.",
+                    "Tell us what your work involves — the professional "
+                    "questions unlock this."),
 }
 
 
@@ -471,10 +435,21 @@ def workspace_summary(db: Session, session: DiscoverSession) -> dict:
     pending = pending_questions(session)
     actions = available_actions(session)
     ranked = rank_actions(db, session, actions)
+    from . import my_unbify
+    routing = my_unbify.routes(db, session)
+    # opening the workspace is the return-visit checkpoint (§28): if the
+    # prepared snapshot is missing or stale this read queues the background
+    # build, so tiles are ready (or refreshing) before anyone clicks one
+    from .intelligence import workspace_snapshot as ws_snap
+    snapshot = ws_snap.snapshot_state(db, session)
     return {
         "type": "workspace",
         "headline": "My UNBIFY",
         "clarity": profile_clarity(session),
+        "snapshot": snapshot,
+        # the activation layer: which UNBIFY capability matters now, and the
+        # one question (if any) that would sharpen the answer
+        "myUnbify": routing,
         "questions": {
             "available": len(pending),
             "invite": _question_invite(db, session, pending),
@@ -492,6 +467,11 @@ def _saved(db: Session, session: DiscoverSession) -> list:
                     MaterialObject.saved.is_(True)).all())
 
 
+# tiles users can open in the current launch; everything else renders as an
+# explicit Coming soon (one place to flip as surfaces harden)
+LIVE_TILES = {"edge", "opportunities", "ai_leverage", "trajectory",
+              "whats_changing"}
+
 # §25: actions themselves are ranked — the top one is "most useful right now",
 # never "the objectively correct action"
 ACTION_PRIORS = {
@@ -499,38 +479,26 @@ ACTION_PRIORS = {
     "opportunities": {"value": 0.95, "effort": 0.1},
     "trajectory": {"value": 0.9, "effort": 0.1},
     "whats_changing": {"value": 0.8, "effort": 0.15},
-    "transfer": {"value": 0.75, "effort": 0.15},
+    "ai_leverage": {"value": 0.92, "effort": 0.1},
     "independent_paths": {"value": 0.7, "effort": 0.2},
-    "explore": {"value": 0.9, "effort": 0.1}, "position": {"value": 0.8, "effort": 0.15},
-    "test_direction": {"value": 0.85, "effort": 0.3}, "next_move": {"value": 0.7, "effort": 0.15},
-    "gaps": {"value": 0.65, "effort": 0.1}, "build": {"value": 0.6, "effort": 0.35},
-    "improve": {"value": 0.6, "effort": 0.2}, "expertise_income": {"value": 0.65, "effort": 0.3},
-    "ai_leverage": {"value": 0.5, "effort": 0.2}, "compare": {"value": 0.55, "effort": 0.25},
+    "improve": {"value": 0.6, "effort": 0.2},
+    "compare": {"value": 0.55, "effort": 0.25},
 }
 
 
 def rank_actions(db: Session, session: DiscoverSession, actions: list[dict]) -> list[dict]:
-    from .models import MaterialObject
-    objs = db.query(MaterialObject).filter_by(session_id=session.id).all()
-    has_directions = any(o.kind == "direction" for o in objs)
-    testing = any(o.kind == "direction" and o.status in ("testing", "active") for o in objs)
-    open_gaps = len([o for o in objs if o.kind == "gap"])
-    clarity = profile_clarity(session)
     out = []
     for a in actions:
         prior = ACTION_PRIORS.get(a["id"], {"value": 0.5, "effort": 0.25})
         relevance = 1.0
-        if a["id"] == "explore" and has_directions:
-            relevance = 1.2                      # the map already exists — cheap to open
-        if a["id"] == "test_direction":
-            relevance = 1.3 if (has_directions and not testing) else 0.6
-        if a["id"] == "gaps":
-            relevance = 1.0 + 0.06 * min(4, open_gaps)
-        if a["id"] == "position" and clarity in ("Early", "Developing"):
-            relevance = 1.15
         score = prior["value"] * relevance - prior["effort"]
-        out.append({**a, "score": round(score, 3)})
-    out.sort(key=lambda x: -x["score"])
+        # launch scope: only the Opportunity Map is live for users right now;
+        # every other tile ships visible but explicitly Coming soon — an
+        # honest label, not a tile that errors when tapped
+        out.append({**a, "score": round(score, 3),
+                    "comingSoon": a["id"] not in LIVE_TILES})
+    # available tiles first, then the coming-soon set, each by usefulness
+    out.sort(key=lambda x: (x["comingSoon"], -x["score"]))
     if out:
         out[0] = {**out[0], "mostUsefulNow": True,
                   "note": "Most useful right now — not the only right move."}

@@ -132,6 +132,10 @@ INTERACTIONS: list[dict] = [
          {"id": "employed_good", "label": "Employed — and it mostly works", "signals": [{"dim": "stability", "delta": .2, "weight": .2}]},
          {"id": "employed_stale", "label": "Employed — but I've outgrown it", "signals": [{"dim": "exploration", "delta": .3, "weight": .25}]},
          {"id": "founder", "label": "Founder / business owner", "signals": [{"dim": "risk_tolerance", "delta": .35, "weight": .3}, {"dim": "initiative", "delta": .3, "weight": .25}]},
+         # a profession plus ownership — clinic, firm, studio, shop. Kept
+         # separate from "founder": the profession stays primary, and status
+         # is context, so no personality signals are inferred from it
+         {"id": "practice_owner", "label": "Running my own practice — clinic, firm, studio, shop", "signals": []},
          {"id": "freelance", "label": "Freelance / consulting", "signals": [{"dim": "autonomy", "delta": .35, "weight": .3}]},
          {"id": "student", "label": "Studying", "signals": []},
          {"id": "between", "label": "Between jobs", "signals": [{"dim": "ambiguity_tolerance", "delta": .2, "weight": .15}]},
@@ -142,7 +146,7 @@ INTERACTIONS: list[dict] = [
                  "placeholder": "e.g. I manage logistics for a food company and fix broken processes",
                  "help": "Describe a normal week to a friend, not a recruiter."}},
     {"id": "sp_years", "type": "spectrum", "chapters": ["ALIGNMENT"], "practical_key": "years_experience",
-     "requires_status": ["employed", "founder", "freelance"],
+     "requires_status": ["employed", "founder", "freelance", "practice_owner"],
      "targets": ["domain_expertise"], "cognitive_cost": 0.2,
      "content": {"headline": "How long have you worked in this line of work?", "supportingText": None,
                  "left": {"label": "Just starting", "dim": "domain_expertise", "dir": -1},
@@ -180,6 +184,14 @@ INTERACTIONS: list[dict] = [
          {"id": "building", "label": "Being built", "signals": [{"dim": "implementation_affinity", "delta": .4, "weight": .35}]},
          {"id": "first_customers", "label": "First customers", "signals": [{"dim": "sales_comfort", "delta": .45, "weight": .4}]},
          {"id": "revenue", "label": "Real revenue", "signals": [{"dim": "revenue_ambition", "delta": .5, "weight": .45}]},
+     ]}},
+    {"id": "sc_practice_stage", "type": "scenario_choice", "chapters": ["ALIGNMENT"], "practical_key": "business_stage",
+     "requires_status": ["practice_owner"], "targets": ["revenue_ambition", "leadership"], "cognitive_cost": 0.25,
+     "content": {"headline": "The practice you run — where is it right now?", "supportingText": None, "options": [
+         {"id": "finding_feet", "label": "Still finding its feet", "signals": [{"dim": "experimentation", "delta": .25, "weight": .2}]},
+         {"id": "steady_on_me", "label": "Steady — but it all runs through me", "signals": [{"dim": "persistence", "delta": .3, "weight": .25}]},
+         {"id": "growing_team", "label": "Growing, with people carrying parts of it", "signals": [{"dim": "leadership", "delta": .4, "weight": .35}]},
+         {"id": "ready_expand", "label": "Ready for something bigger", "signals": [{"dim": "revenue_ambition", "delta": .4, "weight": .35}]},
      ]}},
     {"id": "sc_own_scope", "type": "scenario_choice", "chapters": ["ALIGNMENT"], "practical_key": "ownership_scope",
      "requires_status": ["employed"], "targets": ["leadership", "planning"], "cognitive_cost": 0.25,

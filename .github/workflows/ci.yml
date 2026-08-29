@@ -6,9 +6,14 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Superseded PR runs are cancelled; MAIN runs never are. With PRs merging
+# minutes apart, cancel-in-progress on refs/heads/main kept killing the merge
+# commit's own run — main's HEAD ended up with no completed CI (API tests +
+# Migrations shown as cancelled) even though the identical tree was green on
+# the branch. Every push to main must run to completion.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   APP_ENV: test

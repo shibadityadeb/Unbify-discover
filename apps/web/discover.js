@@ -87,7 +87,21 @@
     alignment: "ALIGNMENT", transformation: "TRANSFORMATION",
   };
 
-  async function open(chapter, onUnavailable) {
+  /* Single-flight: on a slow link the chapter-entry failsafe unlocks the page
+     while the first request is still in flight, and another scroll or click
+     re-enters the chapter. Each late response then rendered ANOTHER copy of
+     the same question beside the first. One open at a time; re-entries join
+     the in-flight one instead of starting their own. */
+  let openInFlight = null;
+
+  function open(chapter, onUnavailable) {
+    if (openInFlight) return openInFlight;
+    openInFlight = _open(chapter, onUnavailable)
+      .finally(() => { openInFlight = null; });
+    return openInFlight;
+  }
+
+  async function _open(chapter, onUnavailable) {
     ensureDom();
     clearTimeout(closeTimer);          // never let a previous close() blank us
     closeTimer = null;
@@ -101,6 +115,7 @@
         data = await api(`/sessions/${sessionId}/advance`, { to: target });
       }
       document.body.classList.add("dx-open");
+      clearStage();                    // an open is always a fresh entry
       handlePayload(data);
     } catch (e) {
       console.info("Discover experience needs the API server (see README) — continuing the cinematic journey.", e.message);
@@ -907,16 +922,37 @@
     return res.json();
   }
 
+  function fmtAgo(iso) {
+    /* backend timestamps are UTC without a zone suffix */
+    const t = Date.parse(/[zZ+]|GMT/.test(iso) ? iso : iso + "Z");
+    if (!isFinite(t)) return "recently";
+    const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+    if (mins < 2) return "just now";
+    if (mins < 60) return `${mins} minutes ago`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return hrs === 1 ? "an hour ago" : `${hrs} hours ago`;
+    const days = Math.round(hrs / 24);
+    return days === 1 ? "yesterday" : `${days} days ago`;
+  }
+
   function renderWorkspace(scene, ws) {
     /* The workspace is a list that routinely runs past the fold, and it was the
        one renderer that never enabled scrolling — the materialization CTA even
        removes dx-scroll on its way here, so it arrived pinned. */
     stage.classList.add("dx-scroll");
     scene.classList.add("dx-ws");
+    /* The snapshot status is a whisper, never a blocking state: the space
+       already exists — at most it is quietly refreshing behind the person. */
+    const snap = ws.snapshot || {};
+    const snapLine = snap.status === "stale" || snap.status === "building"
+      ? `<p class="ws-snap-updating">Updating from your latest Discover activity…</p>`
+      : (snap.updatedAt
+        ? `<p class="ws-snap-fresh">Updated ${fmtAgo(snap.updatedAt)}</p>` : "");
     scene.innerHTML = `
       <div class="ws-head">
         <p class="ws-kicker">My UNBIFY</p>
         <p class="ws-clarity">Profile clarity · <em>${esc(ws.clarity)}</em></p>
+        ${snapLine}
       </div>
       <div class="ws-tabs">
         <button class="ws-tab active" data-tab="actions">Actions</button>
@@ -933,14 +969,102 @@
     showActions(body, ws);
   }
 
+  /* ---- My UNBIFY: the activation layer. Backend-decided routes; this only
+     renders them. One popup at most; its answer updates routing in place. */
+  function renderMyUnbify(container, routing) {
+    if (!routing) return;
+    const box = document.createElement("div");
+    box.className = "ws-mu";
+    const primary = (routing.primary || [])[0];
+    const secondary = (routing.secondary || []).slice(0, 2);
+    let html = `<p class="ws-mu-summary">${esc(routing.summary || "")}</p>`;
+    if (primary) {
+      html += `
+        <div class="ws-mu-primary">
+          <p class="ws-mu-k">Right now, the most useful direction appears to be</p>
+          <p class="ws-mu-name">${esc(primary.invite || primary.label)}</p>
+          ${primary.because ? `<p class="ws-mu-why">${esc(primary.because)}</p>` : ""}
+          <button class="dx-pill ws-mu-go" data-product="${esc(primary.product)}">${esc(primary.label)} →</button>
+        </div>`;
+    } else if (routing.noProductClearlyRelevant && !routing.nextPopup) {
+      html += `<p class="ws-mu-none">Nothing in the ecosystem clearly earns your
+        time yet — the tools below are the honest place to keep going.</p>`;
+    }
+    if (secondary.length) {
+      html += `<p class="ws-mu-k">You may also benefit from</p><div class="ws-mu-secondary">` +
+        secondary.map(r => `<button class="dx-pill ws-mu-go" data-product="${esc(r.product)}">${esc(r.invite || r.label)}</button>`).join("") +
+        `</div>`;
+    }
+    box.innerHTML = html;
+    box.querySelectorAll(".ws-mu-go").forEach(b => b.addEventListener("click", () => {
+      b.classList.add("picked");
+      fetch(`/v1/my-unbify/${sessionId}/activate`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product: b.dataset.product, action: "explored" }),
+      }).catch(() => {});
+    }));
+    if (routing.nextPopup) {
+      const p = routing.nextPopup;
+      const ask = document.createElement("div");
+      ask.className = "ws-mu-popup";
+      ask.innerHTML = `<p class="ws-mu-k">One thing we still don't know</p>
+        <p class="ws-mu-q">${esc(p.question)}</p><div class="ws-mu-opts"></div>`;
+      const opts = ask.querySelector(".ws-mu-opts");
+      (p.options || []).forEach(o => {
+        const b = document.createElement("button");
+        b.className = "dx-pill";
+        b.textContent = o.label;
+        b.addEventListener("click", async () => {
+          opts.querySelectorAll("button").forEach(x => (x.disabled = true));
+          b.classList.add("picked");
+          try {
+            const res = await fetch(`/v1/my-unbify/${sessionId}/popup`, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ popupId: p.id, optionId: o.id }),
+            });
+            if (res.ok) {
+              const updated = await res.json();
+              const fresh = document.createElement("div");
+              box.replaceWith(fresh);
+              renderMyUnbifyInto(fresh, updated);
+            }
+          } catch (e) { /* the answer is saved server-side or not — no retry loop */ }
+        });
+        opts.appendChild(b);
+      });
+      box.appendChild(ask);
+    }
+    container.appendChild(box);
+  }
+
+  function renderMyUnbifyInto(placeholder, routing) {
+    const parent = placeholder.parentElement;
+    const anchor = document.createElement("div");
+    parent.replaceChild(anchor, placeholder);
+    const frag = document.createElement("div");
+    renderMyUnbify(frag, routing);
+    if (frag.firstElementChild) parent.replaceChild(frag.firstElementChild, anchor);
+    else anchor.remove();
+  }
+
   function showActions(body, ws) {
     body.innerHTML = "";
+    renderMyUnbify(body, ws.myUnbify);
     const list = document.createElement("div");
     list.className = "ws-actions";
     (ws.actions || []).forEach((a, i) => {
       const row = document.createElement("button");
       row.className = "ws-action";
       row.style.animationDelay = (i * 70) + "ms";
+      if (a.comingSoon) {
+        row.className = "ws-action ws-action-soon";
+        row.disabled = true;
+        row.setAttribute("aria-disabled", "true");
+        row.innerHTML = `<span class="lbl">${esc(a.label)}</span><span class="hint">${esc(a.hint)}</span>
+          <span class="ws-soon-chip">Coming soon</span>`;
+        list.appendChild(row);
+        return;
+      }
       row.innerHTML = `<span class="lbl">${esc(a.label)}</span><span class="hint">${esc(a.hint)}</span>
         <svg viewBox="0 0 34 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M0 6 H31 M26 1.5 L31.5 6 L26 10.5"/></svg>`;
       row.addEventListener("click", async () => {
@@ -989,6 +1113,57 @@
     h.textContent = d.headline;
     wrap.appendChild(h);
 
+    /* The tiles are served from the prepared snapshot — a stale one renders
+       immediately with a quiet note while the background refresh runs; only
+       a space that has never been built shows the shaped skeleton, polling
+       until the build lands. Never a blocking spinner. */
+    if (d.snapshot && d.snapshot.status === "stale") {
+      const upd = document.createElement("p");
+      upd.className = "ws-snap-updating";
+      upd.textContent = "Updating your space…";
+      wrap.appendChild(upd);
+    }
+    if (d.kind === "building") {
+      const sub = document.createElement("p");
+      sub.className = "dx-support";
+      sub.textContent = d.supportingText || "Preparing your space…";
+      wrap.appendChild(sub);
+      const skel = document.createElement("div");
+      skel.className = "ws-snap-skel";
+      skel.innerHTML = `
+        <div class="dx-skel dx-skel-line w85"></div>
+        <div class="dx-skel dx-skel-line"></div>
+        <div class="dx-skel dx-skel-line w60"></div>
+        <div class="dx-skel" style="height:120px;margin-top:14px;"></div>
+        <div class="dx-skel dx-skel-line w85"></div>
+        <div class="dx-skel dx-skel-line w60"></div>`;
+      wrap.appendChild(skel);
+      let tries = 0;
+      const poll = async () => {
+        if (!body.contains(wrap)) return;           /* user navigated away */
+        tries += 1;
+        let next = null;
+        try { next = await wsApi("/actions/" + d.action); } catch (e) { /* keep polling */ }
+        if (!body.contains(wrap)) return;
+        if (next && next.kind && next.kind !== "building") {
+          showActionDetail(body, ws, next);
+          return;
+        }
+        if (tries < 40) setTimeout(poll, 3000);
+        else {
+          skel.remove();
+          const slow = document.createElement("p");
+          slow.className = "ws-snap-updating";
+          slow.textContent = "Still preparing — check back in a moment.";
+          wrap.appendChild(slow);
+        }
+      };
+      setTimeout(poll, 2500);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
+
     if (d.kind === "edge") {
       renderEdge(wrap, d);
       wrap.appendChild(backRow(body, ws));
@@ -1003,6 +1178,24 @@
     }
     if (d.kind === "profile_growth") {
       renderProfileGrowth(wrap, d);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
+    if (d.kind === "ai_leverage") {
+      renderAiLeverage(wrap, d, body, ws);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
+    if (d.kind === "trajectory") {
+      renderTrajectory(wrap, d);
+      wrap.appendChild(backRow(body, ws));
+      body.appendChild(wrap);
+      return;
+    }
+    if (d.kind === "field_intel") {
+      renderFieldIntel(wrap, d);
       wrap.appendChild(backRow(body, ws));
       body.appendChild(wrap);
       return;
@@ -1076,7 +1269,7 @@
       if ((d.possibilities || []).length) {
         const more = document.createElement("div");
         more.className = "ws-possibilities";
-        more.innerHTML = `<p class="ws-poss-head">Everything else we can rank</p>
+        more.innerHTML = `<p class="ws-poss-head">${esc(d.possibilitiesHead || "Everything else we can rank")}</p>
           <p class="ws-poss-note">${esc(d.rankedBy || "")}</p>`;
         d.possibilities.forEach((x, i) => {
           const r = document.createElement("div");
@@ -1321,6 +1514,302 @@
       row.appendChild(b);
     });
     return row;
+  }
+
+  /* ---- Field Intelligence: what's changing in your field ---- */
+
+  function renderFieldIntel(wrap, d) {
+    const sub = document.createElement("p");
+    sub.className = "dx-support";
+    sub.textContent = d.supportingText || "";
+    wrap.appendChild(sub);
+
+    const meta = document.createElement("p");
+    meta.className = "ws-fi-meta";
+    const checked = d.lastCheckedAt ? new Date(d.lastCheckedAt) : null;
+    const mins = checked ? Math.max(0, Math.round((Date.now() - checked.getTime()) / 60000)) : null;
+    meta.textContent =
+      (d.status === "refreshing" ? "Refreshing evidence · " : "") +
+      (mins === null ? "" : mins < 60 ? `Checked ${mins} min ago` :
+        `Checked ${Math.round(mins / 60)}h ago`);
+    wrap.appendChild(meta);
+
+    if (d.insufficient) {
+      const p = document.createElement("p");
+      p.className = "ws-fi-insufficient";
+      p.textContent = d.insufficientNote || "Evidence is insufficient.";
+      wrap.appendChild(p);
+      return;
+    }
+
+    const head = document.createElement("p");
+    head.className = "ws-fi-head";
+    head.textContent = `${d.signals.length} signal${d.signals.length > 1 ? "s" : ""} worth your attention.`;
+    wrap.appendChild(head);
+
+    d.signals.forEach((s, i) => {
+      const card = document.createElement("div");
+      card.className = "ws-fi-card";
+      const srcLine = (s.sources || []).map(x =>
+        `${x.name}${x.tier === 1 ? " · official" : ""}`).join(" · ");
+      card.innerHTML = `
+        <p class="ws-fi-n">0${i + 1} <span class="ws-fi-type">${esc(s.type.toLowerCase().replace(/_/g, " "))}</span>
+          ${s.status === "contested" ? `<span class="ws-fi-contested">evidence is mixed</span>` : ""}
+          <span class="ws-fi-fresh ${esc(s.freshness)}">${esc(s.freshness)}</span></p>
+        <p class="ws-fi-claim">${esc(s.whatChanged)}</p>
+        <p class="ws-fi-why"><em>Why you may care</em> ${esc(s.whyYou)}</p>
+        <p class="ws-fi-evline">Evidence: ${esc(srcLine)}${s.observedAt ? ` • observed ${esc(s.observedAt.slice(0, 10))}` : ""}${s.window ? ` • ${esc(s.window)}` : ""} • ${esc(s.confidenceLabel)}</p>
+        <div class="ws-fi-acts">
+          ${s.actions.watch ? `<button class="dx-pill ws-fi-act" data-k="watch">Watch</button>` : ""}
+          ${s.actions.understand ? `<button class="dx-pill ws-fi-act" data-k="understand">Understand</button>` : ""}
+          ${s.actions.act ? `<button class="dx-pill ws-fi-act" data-k="act">Act</button>` : ""}
+          <button class="dx-pill ws-fi-src-btn">Source</button>
+        </div>
+        <p class="ws-fi-act-out" hidden></p>
+        <div class="ws-fi-src" hidden>
+          ${(s.sources || []).map(x => `<p class="ws-fi-src-row">${esc(x.name)} — ${esc(x.type || "unknown")} (tier ${esc(String(x.tier))})${x.publishedAt ? ` · ${esc(String(x.publishedAt).slice(0, 10))}` : ""}${x.url ? ` · <a href="${esc(x.url)}" target="_blank" rel="noopener">open source</a>` : ""}</p>`).join("")}
+          ${s.baseline && typeof s.baseline.previous === "number" ? `<p class="ws-fi-src-row">Baseline: ${esc(String(s.baseline.previous))} → ${esc(String(s.baseline.current))}${s.window ? ` over ${esc(s.window)}` : ""}</p>` : ""}
+          ${(s.conflicts || []).length ? `<p class="ws-fi-src-row">Disagreeing source classes: ${s.conflicts.map(c => esc(`${c.classA} ${c.valueA} vs ${c.classB} ${c.valueB}`)).join("; ")}</p>` : ""}
+        </div>
+        ${s.route ? `<p class="ws-alf-route">${esc(s.route.need)}
+          <button class="dx-pill ws-alf-route-go" data-product="${esc(s.route.product)}">${esc(s.route.invite)} →</button></p>` : ""}`;
+      const out = card.querySelector(".ws-fi-act-out");
+      card.querySelectorAll(".ws-fi-act").forEach(b => b.addEventListener("click", () => {
+        out.hidden = false;
+        out.textContent = s.actions[b.dataset.k] || "";
+      }));
+      card.querySelector(".ws-fi-src-btn").addEventListener("click", (e) => {
+        card.querySelector(".ws-fi-src").hidden = false;
+        e.target.remove();
+      });
+      const go = card.querySelector(".ws-alf-route-go");
+      if (go) go.addEventListener("click", () => {
+        go.classList.add("picked");
+        fetch(`/v1/my-unbify/${sessionId}/activate`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product: go.dataset.product, action: "explored" }),
+        }).catch(() => {});
+      });
+      card.appendChild(feedbackRow("field_signal", s.id, "Was this worth knowing?",
+        [["USEFUL", "Useful"], ["NOT_RELEVANT", "Not relevant"],
+         ["KNEW_IT", "Already knew"], ["TELL_ME_MORE", "Tell me more"],
+         ["CHANGES_SOMETHING", "This changes something"]]));
+      wrap.appendChild(card);
+    });
+  }
+
+  /* ---- My AI Trajectory: where the leverage could take you ---- */
+
+  const _STAGE_TAG = { now: "NOW", next: "NEXT", emerging: "EMERGING", beyond: "BEYOND" };
+  const _CERTAINTY_LABEL = {
+    grounded: "grounded in your evidence", likely: "likely",
+    possible: "possible", uncertain: "possible, but still uncertain",
+  };
+
+  function renderTrajectory(wrap, d) {
+    const sub = document.createElement("p");
+    sub.className = "dx-support";
+    sub.textContent = d.supportingText || "";
+    wrap.appendChild(sub);
+
+    const head = document.createElement("div");
+    head.className = "ws-ait-head";
+    head.innerHTML = `
+      <p class="ws-ait-type">${esc((d.type || {}).label || "")}</p>
+      <p class="ws-ait-type-why">${esc((d.type || {}).basis || "")}</p>
+      ${d.evidenceThin ? `<p class="ws-ait-thin">We're working from thin evidence —
+        answering the professional questions makes this trajectory much sharper.</p>` : ""}`;
+    wrap.appendChild(head);
+
+    const path = document.createElement("div");
+    path.className = "ws-ait-path";
+    const todayEl = document.createElement("div");
+    todayEl.className = "ws-ait-stage ws-ait-today";
+    todayEl.innerHTML = `<p class="ws-ait-tag">Today</p>
+      <p class="ws-ait-line">${esc((d.today || {}).line || "")}</p>`;
+    path.appendChild(todayEl);
+
+    (d.stages || []).forEach(s => {
+      const emphasized = (d.emphasis || []).includes(s.key);
+      const el = document.createElement("div");
+      el.className = "ws-ait-stage" + (emphasized ? " emphasized" : "");
+      const chips = (s.whatBecomesPossible || []).map(x =>
+        `<span class="ws-ait-chip">${esc(x)}</span>`).join("");
+      el.innerHTML = `
+        <span class="ws-ait-drop">↓</span>
+        <p class="ws-ait-tag">${esc(_STAGE_TAG[s.key] || s.key)} <em>${esc(s.title)}</em>
+          <span class="ws-ait-cert ${esc(s.certainty.level)}">${esc(_CERTAINTY_LABEL[s.certainty.level] || s.certainty.level)}</span></p>
+        <p class="ws-ait-line">${esc(s.line || "")}</p>
+        ${chips ? `<div class="ws-ait-chips">${chips}</div>` : ""}
+        <button class="ws-ait-more" type="button">Details</button>
+        <div class="ws-ait-detail" hidden>
+          ${(s.whatChanges || []).length ? `<p class="ws-ait-k">What changes</p>
+            <ul>${s.whatChanges.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+          ${caps(s.capabilities)}
+          ${(s.evidence || []).length ? `<p class="ws-ait-k">Why this</p>
+            <p class="ws-ait-evidence">${s.evidence.map(esc).join(" · ")}</p>` : ""}
+          <p class="ws-ait-cert-basis">${esc(s.certainty.basis)}</p>
+          ${s.modeLabel ? `<p class="ws-ait-mode">${esc(s.modeLabel)}</p>` : ""}
+          ${s.route ? `<p class="ws-alf-route">${esc(s.route.need)}
+            <button class="dx-pill ws-alf-route-go" data-product="${esc(s.route.product)}">${esc(s.route.invite)} →</button></p>` : ""}
+          ${s.nextStep ? `<p class="ws-ait-k">A small step</p>
+            <p class="ws-alf-exp">${esc(s.nextStep)}</p>` : ""}
+        </div>`;
+      const more = el.querySelector(".ws-ait-more");
+      more.addEventListener("click", () => {
+        el.querySelector(".ws-ait-detail").hidden = false;
+        more.remove();
+      });
+      const go = el.querySelector(".ws-alf-route-go");
+      if (go) go.addEventListener("click", () => {
+        go.classList.add("picked");
+        fetch(`/v1/my-unbify/${sessionId}/activate`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product: go.dataset.product, action: "explored" }),
+        }).catch(() => {});
+      });
+      path.appendChild(el);
+    });
+    wrap.appendChild(path);
+
+    function caps(c) {
+      if (!c) return "";
+      const row = (label, items) => (items || []).length
+        ? `<p class="ws-ait-cap"><em>${label}</em> ${items.map(esc).join(", ")}</p>` : "";
+      return row("Already have:", c.alreadyHave) + row("Developing:", c.developing) +
+        row("Missing:", c.missing) +
+        (c.newCapability ? `<p class="ws-ait-cap"><em>New capability:</em> ${esc(c.newCapability)}</p>` : "");
+    }
+
+    if (d.realization) {
+      const r = document.createElement("p");
+      r.className = "ws-ait-realization";
+      r.textContent = d.realization;
+      wrap.appendChild(r);
+    }
+    if (d.nextMove) {
+      const nm = document.createElement("div");
+      nm.className = "ws-ait-nextmove";
+      nm.innerHTML = `<p class="ws-ait-k">Your next move</p>
+        <p class="ws-alf-exp">${esc(d.nextMove.step)}</p>
+        <p class="ws-ait-nextmove-why">${esc(d.nextMove.why)}</p>
+        <button class="dx-pill ws-ait-trying" type="button">I'm trying this</button>`;
+      nm.querySelector(".ws-ait-trying").addEventListener("click", (e) => {
+        e.target.classList.add("picked");
+        e.target.textContent = "Noted — it's yours now";
+        intelApi("/intelligence/feedback",
+                 { subjectKind: "trajectory", subjectKey: "next_move",
+                   answer: "TRYING" }).catch(() => {});
+      });
+      wrap.appendChild(nm);
+    }
+    wrap.appendChild(feedbackRow("trajectory", "trajectory:" + ((d.type || {}).kind || ""),
+      "Does this trajectory feel like yours?",
+      [["HELPED", "This helps"], ["TRYING", "I'm on it"], ["NOT_FOR_ME", "Not my path"]]));
+  }
+
+  /* ---- the AI Leverage Field: what AI unlocks for you ---- */
+
+  function renderAiLeverage(wrap, d, body, ws) {
+    const sub = document.createElement("p");
+    sub.className = "dx-support";
+    sub.textContent = d.supportingText || "";
+    wrap.appendChild(sub);
+
+    const strongest = (d.summary || {}).strongest;
+    const head = document.createElement("div");
+    head.className = "ws-alf-head";
+    head.innerHTML = `
+      <p class="ws-alf-summary">${esc((d.summary || {}).line || "")}</p>
+      ${strongest ? `
+        <div class="ws-alf-chain">
+          <p class="ws-alf-k">Your strongest opportunity appears to be</p>
+          <p class="ws-alf-step">${esc(strongest.existingWork)}</p>
+          <span class="ws-alf-arrow">↓</span>
+          <p class="ws-alf-step ws-alf-ai">${esc(strongest.aiLeverage)}</p>
+          <span class="ws-alf-arrow">↓</span>
+          <p class="ws-alf-step ws-alf-new">${esc(strongest.newPossibility)}</p>
+        </div>` : ""}
+      ${(d.summary || {}).guardrail ? `<p class="ws-alf-guardrail">${esc(d.summary.guardrail)}</p>` : ""}`;
+    wrap.appendChild(head);
+
+    const TIERS = [
+      ["now", "NOW", "Something you can try yourself"],
+      ["next", "NEXT", "Something worth building"],
+      ["beyond", "BEYOND", "Something this could grow into"],
+    ];
+    TIERS.forEach(([key, label, hint]) => {
+      const moves = d[key] || [];
+      if (!moves.length) return;
+      const sec = document.createElement("div");
+      sec.className = "ws-alf-tier";
+      sec.innerHTML = `<p class="ws-alf-tier-head"><em>${label}</em><span>${esc(hint)}</span></p>`;
+      moves.forEach(m => {
+        const card = document.createElement("div");
+        card.className = "ws-alf-move" + (m.feedback === "NOT_FOR_ME" ? " dimmed" : "");
+        card.innerHTML = `
+          <p class="ws-alf-activity"><span class="ws-alf-shape">${esc(m.shapeLabel)}</span>${esc(m.activity)}</p>
+          <p class="ws-alf-change">${esc(m.expectedChange)}</p>
+          <dl class="ws-alf-roles">
+            <dt>AI</dt><dd>${esc(m.aiRole)}</dd>
+            <dt>You</dt><dd>${esc(m.humanRole)}</dd>
+          </dl>
+          <p class="ws-alf-mode">${esc(m.modeLabel)}${m.alreadyDoing ? " · already part of your practice" : ""}</p>
+          ${m.route ? `<p class="ws-alf-route">${esc(m.route.need)}
+            <button class="dx-pill ws-alf-route-go" data-product="${esc(m.route.product)}">${esc(m.route.invite)} →</button></p>` : ""}
+          <button class="dx-pill ws-alf-try">Try this</button>
+          <p class="ws-alf-exp" hidden>${esc(m.firstExperiment)}</p>`;
+        const tryBtn = card.querySelector(".ws-alf-try");
+        tryBtn.addEventListener("click", () => {
+          card.querySelector(".ws-alf-exp").hidden = false;
+          tryBtn.remove();
+        });
+        const go = card.querySelector(".ws-alf-route-go");
+        if (go) go.addEventListener("click", () => {
+          go.classList.add("picked");
+          fetch(`/v1/my-unbify/${sessionId}/activate`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ product: go.dataset.product, action: "explored" }),
+          }).catch(() => {});
+        });
+        card.appendChild(feedbackRow("ai_leverage", m.key, "Does this land?",
+          [["INTERESTING", "Interesting"], ["MAYBE", "Maybe"],
+           ["NOT_FOR_ME", "Not for me"], ["ALREADY_DOING", "Already doing this"],
+           ["WANT_THIS", "I want this"]]));
+        sec.appendChild(card);
+      });
+      wrap.appendChild(sec);
+    });
+
+    if (d.needsClarification) {
+      const p = d.needsClarification;
+      const ask = document.createElement("div");
+      ask.className = "ws-mu-popup";
+      ask.innerHTML = `<p class="ws-mu-k">One thing that would sharpen this</p>
+        <p class="ws-mu-q">${esc(p.question)}</p><div class="ws-mu-opts"></div>`;
+      const opts = ask.querySelector(".ws-mu-opts");
+      (p.options || []).forEach(o => {
+        const b = document.createElement("button");
+        b.className = "dx-pill";
+        b.textContent = o.label;
+        b.addEventListener("click", async () => {
+          opts.querySelectorAll("button").forEach(x => (x.disabled = true));
+          b.classList.add("picked");
+          try {
+            const res = await fetch(`/v1/my-unbify/${sessionId}/popup`, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ popupId: p.id, optionId: o.id }),
+            });
+            if (res.ok) {
+              const fresh = await wsApi("/actions/ai_leverage");
+              showActionDetail(body, ws, fresh);
+            }
+          } catch (e) { /* saved server-side or not — no retry loop */ }
+        });
+        opts.appendChild(b);
+      });
+      wrap.appendChild(ask);
+    }
   }
 
   /* ---- the UNBIFY Edge: pattern, combination, amplification ---- */
@@ -1601,7 +2090,10 @@
   function render(it) {
     shownAt = Date.now();
     armAssist(it);
-    const scene = newScene();
+    /* a question is always the ONLY scene on stage — fresh, not appended, so
+       duplicate payloads (races, retries, re-entries) can never stack copies
+       of the same card side by side */
+    const scene = newSceneFresh();
     if (it.bridge) {
       const b = document.createElement("p");
       b.className = "dx-bridge";
@@ -2153,6 +2645,104 @@
     return s;
   }
 
+  /* ---- presentation layer: content-aware components (docs/dynamic-
+     intelligence-ui.md). The payload decides WHAT exists; these decide only
+     how much room each piece earns. Nothing here invents or reorders
+     intelligence — weight comes from the content already present. ---- */
+
+  /* a section that fails to build collapses to a small honest note instead
+     of a broken empty card — the rest of the page stays intact */
+  function matSafe(place, build) {
+    try { build(); } catch (e) {
+      const s = document.createElement("section");
+      s.className = "dx-mat-sec dx-close-sec dx-mat-error slim";
+      s.innerHTML = `<p class="dx-mat-error-line">This part isn't available right now.
+        The rest of your Discover space is still intact.</p>`;
+      place(s);
+    }
+  }
+
+  /* importance → layout span, from the content itself: a grid with many
+     entries earns the full row; a thin list stays a column */
+  function matWeigh(section, count) {
+    if (count >= 4) section.classList.add("wide");
+    return section;
+  }
+
+  /* the uncertainty list: one compact row per unknown, first few visible,
+     the rest behind an accessible "Show N more" (§6) */
+  function unknownRow(label, why) {
+    const row = document.createElement("div");
+    row.className = "dx-mat-gap";
+    row.innerHTML = `<p class="dx-gap-label">${esc(label)}</p>
+      <p class="dx-gap-why">${esc(why)}</p>`;
+    const whyEl = row.querySelector(".dx-gap-why");
+    whyEl.tabIndex = 0;
+    whyEl.setAttribute("role", "button");
+    whyEl.setAttribute("aria-expanded", "false");
+    const openIt = () => { whyEl.classList.add("open"); whyEl.setAttribute("aria-expanded", "true"); };
+    whyEl.addEventListener("click", openIt);
+    whyEl.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openIt(); } });
+    return row;
+  }
+
+  function unknownList(items, limit = 4) {
+    const list = document.createElement("div");
+    list.className = "dx-mat-gaps";
+    items.slice(0, limit).forEach(g => list.appendChild(unknownRow(g.label, g.why)));
+    if (items.length > limit) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "dx-mat-more";
+      more.textContent = `Show ${items.length - limit} more`;
+      more.setAttribute("aria-expanded", "false");
+      more.addEventListener("click", () => {
+        items.slice(limit).forEach(g => list.appendChild(unknownRow(g.label, g.why)));
+        more.remove();
+      });
+      list.appendChild(more);
+    }
+    return list;
+  }
+
+  /* the market component's three honest states (§7/§18): verified numbers
+     with provenance, visible-but-weak readings, or a deliberately small
+     "not enough verified evidence yet" — never a large blank card */
+  function marketBlock(m) {
+    const readings = m.readings || [];
+    if (!readings.length) {
+      const s = document.createElement("section");
+      s.className = "dx-mat-sec dx-close-sec slim";
+      s.innerHTML = `<h3 class="dx-mat-h">Market evidence</h3>
+        <p class="dx-mkt-none">Not enough verified evidence yet.</p>
+        <p class="dx-mkt-none-why">${esc(m.note ||
+          "We're leaving this open rather than pretending we know more than we do.")}</p>`;
+      return s;
+    }
+    const s = matSection(m.heading || "What the market says",
+                         m.occupation ? `For ${m.occupation}.` : null);
+    const usable = readings.filter(r => r.usable);
+    if (!usable.length) s.classList.add("limited");
+    if (m.note) {
+      const n = document.createElement("p");
+      n.className = "dx-mkt-abstain";
+      n.textContent = m.note;
+      s.appendChild(n);
+    }
+    readings.forEach(r => {
+      const row = document.createElement("div");
+      row.className = "dx-mkt-row" + (r.usable ? " usable" : "");
+      const prov = `${r.sourceCount} source${r.sourceCount === 1 ? "" : "s"}` +
+        (r.freshnessDays !== null && r.freshnessDays !== undefined ? ` · ${r.freshnessDays}d old` : "");
+      row.innerHTML = `
+        <div class="dx-mkt-head"><span class="dx-mkt-label">${esc(r.label)}</span>
+          <span class="dx-mkt-verdict">${esc(r.reading || "not enough evidence to say")}</span></div>
+        <p class="dx-mkt-prov">${esc(prov)}${r.sources && r.sources.length ? " · " + esc(r.sources.join(", ")) : ""}</p>`;
+      s.appendChild(row);
+    });
+    return s;
+  }
+
   /* The operator probe: one question at a time, in a modal, each answer
      re-routing the surfaces immediately so the questions visibly do work. */
   function openProbe(step, readOut, paintSurfaces, cta) {
@@ -2317,6 +2907,7 @@
     const place = sec => cols.appendChild(sec);
 
     /* YOUR PICTURE */
+    matSafe(place, () => {
     const pos = it.position || {};
     if ((pos.context || []).length || (pos.evidence || []).length) {
       const s = matSection(pos.heading || "Where you stand");
@@ -2339,8 +2930,10 @@
       }
       place(s);
     }
+    });
 
     /* CAPABILITIES */
+    matSafe(place, () => {
     if ((it.capabilities || []).length) {
       const s = matSection("What you can actually do", "Each one, and what in your answers backs it up.");
       const grid = document.createElement("div");
@@ -2356,10 +2949,12 @@
         grid.appendChild(card);
       });
       s.appendChild(grid);
-      place(s);
+      place(matWeigh(s, it.capabilities.length));
     }
+    });
 
     /* YOUR LEVERAGE */
+    matSafe(place, () => {
     if ((it.leverage || []).length) {
       const s = matSection("What you already have", "You're not starting from nothing.");
       const grid = document.createElement("div");
@@ -2374,24 +2969,19 @@
         grid.appendChild(card);
       });
       s.appendChild(grid);
-      place(s);
+      place(matWeigh(s, it.leverage.length));
     }
+    });
 
-    /* WHAT IS STILL MISSING */
+    /* WHAT IS STILL MISSING — a compact uncertainty list, never a wall (§6) */
+    matSafe(place, () => {
     if ((it.gaps || []).length) {
       const s = matSection("What we still don't know", "Not things you're bad at — things we haven't asked yet.");
-      const list = document.createElement("div");
-      list.className = "dx-mat-gaps";
-      it.gaps.forEach(g => {
-        const row = document.createElement("div");
-        row.className = "dx-mat-gap";
-        row.innerHTML = `<p class="dx-gap-label">${esc(g.label)}</p>
-          <p class="dx-gap-why">${esc(g.why)}</p>`;
-        list.appendChild(row);
-      });
-      s.appendChild(list);
+      s.classList.add("compact");
+      s.appendChild(unknownList(it.gaps));
       place(s);
     }
+    });
 
     /* DIRECTIONS + their experiments — withheld on this page. Chapter IV is the
        audit; recommending roles here was the page trying to conclude something
@@ -2502,6 +3092,7 @@
        supports. Role directions are absent by design for this audience. */
     const v = it.venture;
     if (v) {
+      matSafe(place, () => {
       if ((v.strengths || []).length) {
         const s = matSection(v.heading || "What you're actually strong at", v.supportingText);
         const grid = document.createElement("div");
@@ -2516,59 +3107,33 @@
           grid.appendChild(card);
         });
         s.appendChild(grid);
-        place(s);
+        place(matWeigh(s, v.strengths.length));
       }
+      });
+      matSafe(place, () => {
       if ((v.thinSpots || []).length) {
         const s = matSection("Where you're exposed",
                              "Not failings — things we haven't seen yet that change what you should do next.");
-        const list = document.createElement("div");
-        list.className = "dx-mat-gaps";
-        v.thinSpots.forEach(t => {
-          const row = document.createElement("div");
-          row.className = "dx-mat-gap";
-          row.innerHTML = `<p class="dx-gap-label">${esc(t.label)}</p>
-            <p class="dx-gap-why">${esc(t.why)}</p>`;
-          list.appendChild(row);
-        });
-        s.appendChild(list);
+        s.classList.add("compact");
+        s.appendChild(unknownList(v.thinSpots));
         place(s);
       }
-      const m = v.market;
-      if (m) {
-        const s = matSection(m.heading, m.occupation ? `For ${m.occupation}.` : null);
-        if (m.note) {
-          const n = document.createElement("p");
-          n.className = "dx-mkt-abstain";
-          n.textContent = m.note;
-          s.appendChild(n);
-        }
-        /* the numbers stay visible even when they are not strong enough to be
-           stated as fact — hiding them would make the abstention unverifiable */
-        (m.readings || []).forEach(r => {
-          const row = document.createElement("div");
-          row.className = "dx-mkt-row" + (r.usable ? " usable" : "");
-          const prov = `${r.sourceCount} source${r.sourceCount === 1 ? "" : "s"}` +
-            (r.freshnessDays !== null && r.freshnessDays !== undefined ? ` · ${r.freshnessDays}d old` : "");
-          row.innerHTML = `
-            <div class="dx-mkt-head"><span class="dx-mkt-label">${esc(r.label)}</span>
-              <span class="dx-mkt-verdict">${esc(r.reading || "not enough evidence to say")}</span></div>
-            <p class="dx-mkt-prov">${esc(prov)}${r.sources && r.sources.length ? " · " + esc(r.sources.join(", ")) : ""}</p>`;
-          s.appendChild(row);
-        });
-        place(s);
-      }
+      });
+      /* the numbers stay visible even when they are not strong enough to be
+         stated as fact — and an empty market never reserves a full card */
+      matSafe(place, () => { if (v.market) place(marketBlock(v.market)); });
     }
 
-    /* EXPLORE — the opt-in. Nothing is recommended until the person asks. */
+    /* EXPLORE — the opt-in. Nothing is recommended until the person asks.
+       It now lives inside the compact closing area (§20) rather than
+       floating above a dead zone; the surfaces it paints appear here too. */
+    let exploreBtn = null, exploreNote = null, readOut = null, surfaces = null;
     if (it.explore) {
-      const s = document.createElement("section");
-      s.className = "dx-mat-sec dx-close-sec dx-explore";
-      s.innerHTML = `<p class="dx-explore-note">${esc(it.explore.note || "")}</p>`;
-      const surfaces = document.createElement("div");
+      exploreNote = it.explore.note || "";
+      surfaces = document.createElement("div");
       surfaces.className = "dx-surfaces";
-      const readOut = document.createElement("p");
+      readOut = document.createElement("p");
       readOut.className = "dx-explore-read";
-
       const paintSurfaces = list => {
         surfaces.innerHTML = "";
         (list || []).forEach(x => {
@@ -2583,23 +3148,16 @@
           surfaces.appendChild(card);
         });
       };
-
-      const btn = document.createElement("button");
-      btn.className = "dx-pill dx-explore-cta";
-      btn.textContent = it.explore.cta || "Explore something interesting for you →";
-      s.appendChild(btn);
-      s.appendChild(readOut);
-      s.appendChild(surfaces);
-      scene.appendChild(s);
-
+      exploreBtn = document.createElement("button");
+      exploreBtn.className = "dx-pill dx-explore-cta";
+      exploreBtn.textContent = it.explore.cta || "Explore something interesting for you →";
       if (it.explore.read) readOut.textContent = it.explore.read;
       paintSurfaces(it.explore.surfaces);
-
-      btn.addEventListener("click", () => {
-        if (it.explore.next) openProbe(it.explore.next, readOut, paintSurfaces, btn);
-        else { btn.classList.add("picked"); btn.textContent = "Answered"; }
+      exploreBtn.addEventListener("click", () => {
+        if (it.explore.next) openProbe(it.explore.next, readOut, paintSurfaces, exploreBtn);
+        else { exploreBtn.classList.add("picked"); exploreBtn.textContent = "Answered"; }
       });
-      if (!it.explore.next) { btn.textContent = "Answered"; btn.classList.add("picked"); }
+      if (!it.explore.next) { exploreBtn.textContent = "Answered"; exploreBtn.classList.add("picked"); }
     }
 
     /* PRODUCT ROUTES — also withheld here for the same reason */
@@ -2623,10 +3181,24 @@
       scene.appendChild(s);
     });
 
+    /* the closing area: intentional and compact — a rule, one line, the
+       ways forward side by side. No dead zone (§20). */
+    const close = document.createElement("section");
+    close.className = "dx-mat-sec dx-close-sec dx-mat-close";
+    close.innerHTML = `<span class="dx-mat-close-rule" aria-hidden="true"></span>
+      <p class="dx-mat-close-note">There's more to uncover.</p>` +
+      (exploreNote ? `<p class="dx-explore-note">${esc(exploreNote)}</p>` : "");
+    const acts = document.createElement("div");
+    acts.className = "dx-mat-close-acts";
+    if (exploreBtn) acts.appendChild(exploreBtn);
     const cta = document.createElement("button");
     cta.className = "dx-commit ready dx-close-cta";
     cta.textContent = it.cta || "Enter your Discover space →";
-    scene.appendChild(cta);
+    acts.appendChild(cta);
+    close.appendChild(acts);
+    if (readOut) close.appendChild(readOut);
+    if (surfaces) close.appendChild(surfaces);
+    scene.appendChild(close);
 
     const io = new IntersectionObserver(entries => {
       entries.forEach(e => { if (e.isIntersecting) e.target.classList.add("in"); });

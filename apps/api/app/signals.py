@@ -1,15 +1,29 @@
 """Authoritative Signal Engine. The LLM never scores choices.
 One interaction only ever contributes weak evidence; several independent
 signals build confidence; user corrections outweigh inference;
-contradictions are preserved, never averaged away."""
+contradictions are preserved, never averaged away.
+
+sig_v2: repeated identical evidence is NOT independent evidence. The tenth
+answer from the same source in the same direction is discounted, so
+confidence grows from DIVERSE evidence — different interaction kinds pointing
+the same way — not from one question type echoing. Each construct state also
+tracks its evidence-source mix, a diversity reading, when evidence last
+arrived, and the ontology version it was written under."""
 from __future__ import annotations
+
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from .dimensions import DIMENSIONS, is_dim
+from .dimensions import DIMENSIONS, ONTOLOGY_VERSION, is_dim
 from .models import DiscoverSession, SignalEvidence
 
-SIGNAL_VERSION = "sig_v1"
+SIGNAL_VERSION = "sig_v2"
+# each repeat of (same source kind, same direction) multiplies the next one's
+# effective weight by 1/(1 + REPEAT_DISCOUNT * repeats)
+REPEAT_DISCOUNT = 0.5
+# distinct source kinds needed before evidence counts as fully diverse
+FULL_DIVERSITY_KINDS = 3
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -46,17 +60,30 @@ def apply_evidence(
         if delta == 0:
             continue
         d = _ensure(dims, dim)
+        # repeated identical evidence is not independent: the same source kind
+        # pushing the same direction again is discounted, while a DIFFERENT
+        # source agreeing still counts in full
+        repeat_key = f"{source}{'+' if delta > 0 else '-'}"
+        sources = dict(d.get("sources") or {})
+        prior_repeats = sources.get(repeat_key, 0)
+        effective = weight / (1 + REPEAT_DISCOUNT * prior_repeats)
+        sources[repeat_key] = prior_repeats + 1
+        d["sources"] = sources
         if delta > 0:
-            d["pos_w"] += weight * delta
+            d["pos_w"] += effective * delta
         else:
-            d["neg_w"] += weight * -delta
+            d["neg_w"] += effective * -delta
         total = d["pos_w"] + d["neg_w"]
         d["estimate"] = (d["pos_w"] - d["neg_w"]) / total if total else 0.0
         d["confidence"] = min(0.92, total / 3.2)
         d["variance"] = (min(d["pos_w"], d["neg_w"]) / total) if total else 0.0
         d["evidence_count"] += 1
+        distinct_kinds = len({k.rstrip("+-") for k in sources})
+        d["diversity"] = round(min(1.0, distinct_kinds / FULL_DIVERSITY_KINDS), 2)
+        d["last_evidence_at"] = datetime.utcnow().isoformat() + "Z"
+        d["ontology_version"] = ONTOLOGY_VERSION
         updates[dim] = delta
-        weights.append(weight)
+        weights.append(effective)
     if updates:
         row = SignalEvidence(
             session_id=session.id, instance_id=instance_id, response_id=response_id,
@@ -87,11 +114,23 @@ def apply_evidence(
 
 
 def _detect_contradictions(session: DiscoverSession) -> None:
+    """A contradiction is a first-class object, not a low estimate: it keeps
+    the weight on BOTH sides, a severity (how much genuinely opposing
+    evidence coexists), the source mix that produced it, and when it
+    appeared — enough to explain later why the system probed it."""
     existing = {c["dim"] for c in (session.contradictions or [])}
     contradictions = list(session.contradictions or [])
     for dim, d in (session.dimensions or {}).items():
         if d.get("pos_w", 0) >= 1.1 and d.get("neg_w", 0) >= 1.1 and dim not in existing:
-            contradictions.append({"dim": dim, "explored": False})
+            contradictions.append({
+                "dim": dim, "explored": False,
+                "severity": round(min(d["pos_w"], d["neg_w"]), 2),
+                "positiveWeight": round(d["pos_w"], 2),
+                "negativeWeight": round(d["neg_w"], 2),
+                "sources": dict(d.get("sources") or {}),
+                "detectedAt": datetime.utcnow().isoformat() + "Z",
+                "ontologyVersion": ONTOLOGY_VERSION,
+            })
     session.contradictions = contradictions
 
 

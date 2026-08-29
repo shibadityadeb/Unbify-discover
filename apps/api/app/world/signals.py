@@ -103,16 +103,28 @@ def signal_for(db: Session, occupation_id: str, construct: str,
             .filter_by(occupation_id=occupation_id, construct=construct, geography="*").first())
 
 
-def demand_evidence(db: Session, signal: WIMarketSignal | None) -> dict:
-    """The provenance behind a demand signal, stated so the reader can check it:
-    which named sources, and each source's own wording where it carried one."""
-    if not signal or not signal.evidence_refs:
-        return {"sources": [], "citations": []}
-    obs = (db.query(WISourceObservation)
-           .filter(WISourceObservation.id.in_(signal.evidence_refs)).all())
+def signals_bulk(db: Session, constructs: tuple[str, ...],
+                 geography: str = "*") -> dict[tuple[str, str], WIMarketSignal]:
+    """Every occupation's signals for the given constructs in ONE query, with
+    the same exact-geo-then-global fallback as signal_for. Candidate
+    generation was calling signal_for once per occupation per construct —
+    ~70 round trips per pass against a remote database; this is the batch."""
+    geos = {geography, "*"}
+    rows = (db.query(WIMarketSignal)
+            .filter(WIMarketSignal.construct.in_(constructs),
+                    WIMarketSignal.geography.in_(geos)).all())
+    out: dict[tuple[str, str], WIMarketSignal] = {}
+    for row in rows:
+        key = (row.occupation_id, row.construct)
+        cur = out.get(key)
+        # exact geography beats the global fallback; first row wins ties
+        if cur is None or (cur.geography == "*" and row.geography == geography):
+            out[key] = row
+    return out
+
+
+def _evidence_payload(obs: list, names: dict[str, str]) -> dict:
     src_ids = {o.source_id for o in obs}
-    names = {s.id: s.name for s in
-             db.query(WISource).filter(WISource.id.in_(src_ids)).all()}
     citations = []
     for o in obs:
         v = o.value or {}
@@ -124,6 +136,36 @@ def demand_evidence(db: Session, signal: WIMarketSignal | None) -> dict:
                               "level": v.get("level")})
     return {"sources": sorted(names.get(s, s) for s in src_ids),
             "citations": citations}
+
+
+def demand_evidence(db: Session, signal: WIMarketSignal | None) -> dict:
+    """The provenance behind a demand signal, stated so the reader can check it:
+    which named sources, and each source's own wording where it carried one."""
+    if not signal or not signal.evidence_refs:
+        return {"sources": [], "citations": []}
+    obs = (db.query(WISourceObservation)
+           .filter(WISourceObservation.id.in_(signal.evidence_refs)).all())
+    names = {s.id: s.name for s in
+             db.query(WISource).filter(WISource.id.in_({o.source_id for o in obs})).all()}
+    return _evidence_payload(obs, names)
+
+
+def demand_evidence_bulk(db: Session,
+                         sigs: list[WIMarketSignal | None]) -> dict[str, dict]:
+    """demand_evidence for many signals in TWO queries instead of two per
+    signal — the long list was paying ~20 round trips for its provenance
+    column. Keyed by signal id."""
+    real = [s for s in sigs if s is not None]
+    refs = sorted({r for s in real for r in (s.evidence_refs or [])})
+    if not refs:
+        return {s.id: {"sources": [], "citations": []} for s in real}
+    obs = db.query(WISourceObservation).filter(WISourceObservation.id.in_(refs)).all()
+    names = {x.id: x.name for x in
+             db.query(WISource).filter(WISource.id.in_({o.source_id for o in obs})).all()}
+    by_id = {o.id: o for o in obs}
+    return {s.id: _evidence_payload(
+                [by_id[r] for r in (s.evidence_refs or []) if r in by_id], names)
+            for s in real}
 
 
 def freshness_days(signal: WIMarketSignal | None) -> int | None:

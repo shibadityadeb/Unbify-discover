@@ -1,8 +1,9 @@
-"""In-process sweep runner: a single daemon thread that drains queued
-live_market_sweep jobs so results refresh within a minute of being requested,
-without any external scheduler. The cron worker (world/worker.py) can also
-process these jobs — claims go through the same SKIP LOCKED queue, so the two
-never double-run one job. Never active in tests."""
+"""In-process job runner: a single daemon thread that drains queued
+live_market_sweep and workspace_build jobs so results land within seconds of
+being requested, without any external scheduler. The cron worker
+(world/worker.py) can also process these jobs — claims go through the same
+SKIP LOCKED queue, so the two never double-run one job. Never active in
+tests."""
 from __future__ import annotations
 
 import threading
@@ -38,18 +39,21 @@ def _drain() -> None:
         from ..db import SessionLocal
         from ..world import jobs
         from .sweep import run_live_market_sweep
+        from .workspace_snapshot import run_workspace_build
+        handlers = {"live_market_sweep": run_live_market_sweep,
+                    "workspace_build": run_workspace_build}
         with SessionLocal() as db:
             while True:
-                job = jobs.claim(db, ["live_market_sweep"])
+                job = jobs.claim(db, list(handlers))
                 if not job:
                     break
                 # persist the claim first: a handler crash then rolls back to
                 # a counted attempt, not to an unclaimed job (no retry loop)
                 db.commit()
                 try:
-                    meta = run_live_market_sweep(db, job)
+                    meta = handlers[job.job_type](db, job)
                     jobs.complete(db, job, meta)
-                except Exception as e:   # one bad sweep must not kill the drain
+                except Exception as e:   # one bad job must not kill the drain
                     db.rollback()
                     jobs.fail(db, job, str(e))
                 db.commit()

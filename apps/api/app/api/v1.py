@@ -114,6 +114,12 @@ def submit(session_id: str, body: SubmitResponse, db: Session = Depends(get_db))
         return {"sessionId": session.id, "duplicate": True, "stale": True, **step}
     with timer.phase("policy"):
         step = orchestrator.next_step(db, session)
+    # a workspace/materialization answer is a material profile change: the
+    # prepared My UNBIFY snapshot refreshes in the background (deduped, so a
+    # burst of answers coalesces into one rebuild)
+    if session.journey_status in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        from ..intelligence import workspace_snapshot as ws_snap
+        ws_snap.request_build(db, session, reason="profile_change")
     latency.record(db, session_id, "response", timer,
                    {"type": step.get("interaction", {}).get("type")})
     db.commit()
@@ -226,17 +232,27 @@ def share_edge(session_id: str, db: Session = Depends(get_db)):
 
 
 class ArtifactFeedback(BaseModel):
-    subjectKind: str = Field(pattern="^(edge|recommendation)$")
+    subjectKind: str = Field(pattern="^(edge|recommendation|ai_leverage|trajectory|field_signal)$")
     subjectKey: str = Field(max_length=200)
     answer: str = Field(max_length=20)
     note: str | None = Field(default=None, max_length=500)
 
 
 # per-artifact answer vocabularies: "does this feel like you?" for the Edge,
-# "would you actually explore this?" for an opportunity
+# "would you actually explore this?" for an opportunity, and the five-way
+# read on an AI leverage move — every answer is evidence (spec §29)
 _FEEDBACK_ANSWERS = {
     "edge": {"VERY_MUCH", "SOMEWHAT", "NOT_REALLY", "NOT_AT_ALL"},
     "recommendation": {"DEFINITELY", "MAYBE", "NOT_REALLY", "NO"},
+    "ai_leverage": {"INTERESTING", "MAYBE", "NOT_FOR_ME", "ALREADY_DOING",
+                    "WANT_THIS"},
+    # the trajectory's outcome loop (§16): tried a step, it helped, or it's
+    # not this person's path — instrumented as evidence, never engagement
+    "trajectory": {"TRYING", "HELPED", "NOT_FOR_ME"},
+    # field-signal reads become relevance/novelty/usefulness evidence and
+    # reshape future signal prioritization
+    "field_signal": {"USEFUL", "NOT_RELEVANT", "KNEW_IT", "TELL_ME_MORE",
+                     "CHANGES_SOMETHING"},
 }
 
 
@@ -262,6 +278,141 @@ def intelligence_feedback(session_id: str, body: ArtifactFeedback,
         strength=0.9)
     emit(db, session_id, "intelligence.feedback",
          {"kind": body.subjectKind, "answer": body.answer})
+    # feedback enters the artifact fingerprints — the prepared My UNBIFY
+    # snapshot refreshes in the background so the next open reflects it
+    from ..intelligence import workspace_snapshot as ws_snap
+    ws_snap.request_build(db, session, reason="feedback")
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------- My UNBIFY: product routing + contextual popups ----------
+
+@router.get("/my-unbify/{session_id}")
+def my_unbify_snapshot(session_id: str, data: bool = True,
+                       db: Session = Depends(get_db)):
+    """The prepared My UNBIFY payload in ONE fast read: status + every tile
+    the background build already assembled. This endpoint never generates —
+    a missing snapshot returns `building` and queues the build; a stale one
+    is served immediately while a refresh runs in the background."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "My UNBIFY opens after the story completes")
+    from ..intelligence import workspace_snapshot as ws_snap
+    out = ws_snap.snapshot_state(db, session, include_data=data)
+    db.commit()
+    return {"sessionId": session.id, **out}
+
+
+@router.get("/my-unbify/{session_id}/routes")
+def my_unbify_routes(session_id: str, db: Session = Depends(get_db)):
+    """The activation layer: which UNBIFY capability would make the biggest
+    difference now, derived from the existing Opportunity Profile. Routing is
+    deterministic and explainable; the LLM plays no part in it."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "My UNBIFY opens after the story completes")
+    from .. import my_unbify
+    out = my_unbify.routes(db, session)
+    emit(db, session_id, "myunbify.routes",
+         {"primary": [r["product"] for r in out["primary"]],
+          "needsClarification": out["needsClarification"]})
+    db.commit()
+    return out
+
+
+@router.get("/my-unbify/{session_id}/field")
+def my_unbify_field(session_id: str, db: Session = Depends(get_db)):
+    """Field Intelligence: what is changing in this person's professional
+    world — every claim source-backed, every trend baselined, relevance
+    computed from their own profile. The LLM only phrases."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "field intelligence opens after the story completes")
+    from ..intelligence import field_intel
+    out = field_intel.brief(db, session)
+    emit(db, session_id, "field_intel.viewed",
+         {"signals": len(out["signals"]), "status": out["status"],
+          "insufficient": out["insufficient"]})
+    db.commit()
+    return out
+
+
+@router.get("/my-unbify/{session_id}/trajectory")
+def my_unbify_trajectory(session_id: str, db: Session = Depends(get_db)):
+    """My AI Trajectory: where the person's AI leverage could take them —
+    four horizons over the existing intelligence, typed by continuity and
+    intent. The engine decides the trajectory; the LLM only narrates."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "the trajectory opens after the story completes")
+    from ..intelligence import trajectory
+    out = trajectory.horizons(db, session)
+    emit(db, session_id, "trajectory.viewed",
+         {"type": out["type"]["kind"], "evidenceThin": out["evidenceThin"]})
+    db.commit()
+    return out
+
+
+@router.get("/my-unbify/{session_id}/ai-leverage")
+def my_unbify_ai_leverage(session_id: str, db: Session = Depends(get_db)):
+    """The AI Leverage Field: what this person could do differently with AI,
+    derived from what they already do. Deterministic structure; the LLM only
+    phrases; no profession is hardcoded anywhere."""
+    session = _get_session(db, session_id)
+    if session.journey_status not in ("MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        raise HTTPException(409, "the AI Leverage Field opens after the story completes")
+    from ..intelligence import ai_leverage
+    out = ai_leverage.field(db, session)
+    emit(db, session_id, "ai_leverage.viewed",
+         {"moves": sum(len(out[t]) for t in ("now", "next", "beyond")),
+          "needsClarification": bool(out["needsClarification"])})
+    db.commit()
+    return out
+
+
+class PopupAnswer(BaseModel):
+    popupId: str
+    optionId: str
+
+
+@router.post("/my-unbify/{session_id}/popup")
+def my_unbify_popup(session_id: str, body: PopupAnswer,
+                    db: Session = Depends(get_db)):
+    """One small answer → evidence → updated routing, in the same response.
+    Popup answers flow through the standard evidence path — no separate
+    My UNBIFY state store."""
+    session = _get_session(db, session_id)
+    from .. import my_unbify
+    if not my_unbify.apply_popup(db, session, body.popupId, body.optionId):
+        raise HTTPException(422, "unknown popup or option")
+    out = my_unbify.routes(db, session)
+    # a routing fact reshapes the leverage field, trajectory and field
+    # intelligence — refresh the prepared snapshot in the background
+    from ..intelligence import workspace_snapshot as ws_snap
+    ws_snap.request_build(db, session, reason="popup_answer")
+    emit(db, session_id, "myunbify.popup",
+         {"popup": body.popupId, "option": body.optionId})
+    db.commit()
+    return out
+
+
+class RouteAction(BaseModel):
+    product: str
+    action: str = "explored"
+
+
+@router.post("/my-unbify/{session_id}/activate")
+def my_unbify_activate(session_id: str, body: RouteAction,
+                       db: Session = Depends(get_db)):
+    """Route interaction joins the Human Opportunity Graph — the system
+    learns which capability helps which state, never which gets clicks."""
+    session = _get_session(db, session_id)
+    from .. import my_unbify
+    if not my_unbify.record_activation(db, session, body.product, body.action):
+        raise HTTPException(422, "unknown product or action")
+    emit(db, session_id, "myunbify.activation",
+         {"product": body.product, "action": body.action})
     db.commit()
     return {"ok": True}
 
@@ -682,6 +833,39 @@ def _internal_guard(request: Request) -> None:
         return
     if not token or token != settings.session_secret:
         raise HTTPException(403, "internal endpoint")
+
+
+@router.get("/internal/profile/{session_id}/delta")
+def profile_delta(session_id: str, request: Request, db: Session = Depends(get_db)):
+    """Longitudinal read (V3): what changed since the last checkpoint —
+    moved dimensions with their evidence sources, new contradictions,
+    intent changes. Internal: structured state for engineering, never a
+    user surface."""
+    _internal_guard(request)
+    session = _get_session(db, session_id)
+    from ..intelligence import opportunity_profile
+    return opportunity_profile.profile_delta(db, session)
+
+
+@router.get("/internal/profile/{session_id}/outcomes")
+def outcome_chain(session_id: str, request: Request, db: Session = Depends(get_db)):
+    """The recommendation→outcome chain (V3 §22): every recorded downstream
+    event, leveled by the versioned outcome ontology."""
+    _internal_guard(request)
+    session = _get_session(db, session_id)
+    from ..intelligence import outcomes
+    return outcomes.chain(db, session)
+
+
+@router.get("/internal/intelligence/status")
+def intelligence_status(request: Request, db: Session = Depends(get_db)):
+    """Deployment diagnostic: proves whether online intelligence is live —
+    which policy type is deciding, its version and feature contract, whether
+    it came from the model registry, and whether the baseline had to stand
+    in. Metadata only; no model internals, no user data."""
+    _internal_guard(request)
+    from .. import policy_loader
+    return policy_loader.status(db)
 
 
 @router.post("/internal/intelligence/sources/{source_id}/refresh")

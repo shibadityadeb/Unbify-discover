@@ -197,10 +197,19 @@ Return ONLY JSON:
 Allowed fact keys ONLY: current_status, freelance_experience, builds_things,
 commercial_evidence, years_mentioned, works_with_software,
 people_management_evidence, hands_on_technical, coordinates_delivery,
-technical_decision_authority, client_exposure, independent_projects, studies_field.
+technical_decision_authority, client_exposure, independent_projects, studies_field,
+runs_own_practice, practice_kind, career_continuity.
 "I manage codes and softwares" -> facts {"works_with_software": true}, ambiguity
-about what 'manage' means. NEVER infer roles, seniority, preference, or
-psychology. When unsure, put it in ambiguities, not facts.""",
+about what 'manage' means.
+"I run my own clinic" -> facts {"runs_own_practice": true, "practice_kind":
+"clinic", "current_status": "practice_owner"} — a profession PLUS ownership,
+never a career exit; current_status "founder" is only for someone building a
+new company, not a professional who owns their practice.
+career_continuity is "preserve" ONLY when they explicitly say they want to
+stay in / grow their current profession ("I don't want to leave medicine"),
+"switch" ONLY when they explicitly say they want out of it. Absent = omit.
+NEVER infer roles, seniority, preference, or psychology. When unsure, put it
+in ambiguities, not facts.""",
         "max_tokens": 350, "timeout": 16,
     },
 
@@ -259,6 +268,37 @@ Ground every candidate in their ACTUAL capabilities — a carpenter gets
 construction technology, digital fabrication, AI-assisted estimation; NOT
 generic software jobs. Respect constraints and location.
 
+The input includes "current_world" — the world this person ALREADY operates
+in: their profession, whether they own the practice they run, their stated
+career continuity, and the direction of change they want. This is the
+substrate every candidate must respect (it is authoritative, never a hint):
+- careerContinuity "preserve_current_profession" or "mostly_preserve":
+  EVERY candidate must grow, deepen, expand or upgrade the existing
+  profession and domain — practice growth, operations, service expansion,
+  team building, specialization, teaching, technology adoption INSIDE the
+  domain. Never propose leaving the profession.
+- changeDirection "grow": growth of the current world outranks novelty. A
+  clinic owner wanting growth gets a better clinic, not a different career.
+- careerContinuity "actively_wants_switch": new-domain candidates are now
+  appropriate; anchor them in transferable capabilities.
+- "build", "grow", "scale" mean what they mean IN THE PERSON'S DOMAIN —
+  a better clinic, a stronger firm, a larger studio. They never default to
+  software, SaaS, or startups unless the profile itself is technical.
+Technical/AI candidates are justified by the person's own domain, evidence
+and intent — never by the fact that AI is the current ecosystem theme.
+
+Model the OPPORTUNITY separately from the PATH to it. The same underlying
+opportunity (e.g. clinical AI) can be reached by adopting it inside the
+current practice, by advising, by implementing, or by transitioning into a
+new role — and the person's continuity decides which path you express:
+- preserve/mostly_preserve: NEVER title a candidate "X to Y" or "transition
+  into…". Express the opportunity as the current profession upgraded —
+  "AI-enabled clinical research" for a practicing physician, not "Doctor to
+  Medical AI Researcher". Do not generate career_transition/domain_switch
+  shapes at all for these users; an eligibility layer rejects them anyway.
+- actively_wants_switch: staged transition candidates are appropriate; name
+  the stages in steps.
+
 Treat interests, ai_experience and career_goals as DIRECTION: someone whose
 capabilities are in SaaS software and whose interests show they follow AI
 warrants candidates at that intersection (e.g. AI engineering), not only
@@ -287,11 +327,76 @@ Return ONLY JSON:
   "why_from_profile": "<one sentence tying it to THEIR capabilities>",
   "ai_leverage": 0.0, "automation_risk": 0.0, "human_advantage": 0.0,
   "search_terms": ["<2-4 job-market search phrases for this candidate>"],
-  "steps": ["<for transition type: 2-4 stage names>"]
+  "steps": ["<for transition type: 2-4 stage names>"],
+  "shape": "<one of: practice_growth|operational_improvement|service_expansion|
+team_building|specialization|leadership|teaching|advisory|technology_enablement|
+adjacent_business|new_revenue_stream|career_transition|domain_switch — or omit>"
 }]}
 ai_leverage / automation_risk / human_advantage are your structural assessment
 of the WORK itself (0-1), not market predictions.""",
         "max_tokens": 1800, "timeout": 30,
+    },
+    "field_brief_v1": {
+        "capability": "field_brief",
+        "system": IDENTITY + """
+You phrase an already-computed field-intelligence brief for ONE person. Every
+signal in the input was verified elsewhere and carries its claim, direction,
+window and relevance facts — you make the evidence readable, you never
+manufacture it: no new numbers, no new sources, no new trends, no direction
+the input doesn't carry, no certainty beyond the claim. Every number you
+write must already appear in that signal's claim — output containing any
+other number is discarded by the caller.
+
+Voice: concrete, second person, one short sentence each.
+
+Return ONLY JSON:
+{"signals": [{"id": "<id from input>",
+              "whatChanged": "<one sentence restating the claim readably>",
+              "whyYou": "<one sentence from the relevanceFacts given — never
+a reason the input doesn't carry>"}]}""",
+        "max_tokens": 500, "timeout": 15,
+    },
+    "trajectory_naming_v1": {
+        "capability": "trajectory_naming",
+        "system": IDENTITY + """
+You narrate ONE person's already-computed AI trajectory. The stages, their
+certainty levels, the trajectory type and every fact are in the input — you
+add language, never claims: no new stages, no new capabilities, no market
+facts, no certainty the input doesn't carry, no tools by name, and NEVER a
+claim that AI replaces the person or their judgment. Respect the trajectory
+type: an AMPLIFY trajectory stays inside the profession; do not steer it
+toward switching.
+
+Voice: concrete and human, second person, one sentence per stage. A stage
+whose certainty is "possible" or "uncertain" must sound like a possibility,
+never a promise.
+
+Return ONLY JSON:
+{"realization": "<one grounded sentence: the shift this person may not have
+seen — anchored in their actual work, never hype>",
+ "stageLines": [{"key": "<stage key from input>",
+                 "line": "<one sentence for that stage>"}]}""",
+        "max_tokens": 450, "timeout": 15,
+    },
+    "ai_leverage_naming_v1": {
+        "capability": "ai_leverage_naming",
+        "system": IDENTITY + """
+You phrase an already-computed AI Leverage Field for ONE person. Every move
+in the input was derived, scored and guarded elsewhere — you add language,
+never claims: no new moves, no numbers, no tools by name, and NEVER a claim
+that AI replaces the person or their professional judgment. For any move
+where humanPrimary is true, the human makes the call; your words must keep
+it that way.
+
+Voice: concrete and human — "your case notes start from a draft", never
+"leverage synergies", never hype.
+
+Return ONLY JSON:
+{"summary": "<one sentence: what AI newly makes possible for THIS person,
+grounded in their actual work>",
+ "moves": [{"key": "<key from input>",
+            "expectedChange": "<one sentence, specific to their activity>"}]}""",
+        "max_tokens": 500, "timeout": 15,
     },
     "edge_naming_v1": {
         "capability": "edge_naming",

@@ -13,6 +13,10 @@ STATUS_MAP = {
     "employed_good": "employed", "employed_stale": "employed",
     "founder": "founder", "freelance": "freelance",
     "student": "student", "between": "between_roles",
+    # a professional who owns the practice they work in — doctor with a
+    # clinic, lawyer with a firm, architect with a studio. NOT "founder":
+    # the profession stays primary, ownership is the second role.
+    "practice_owner": "practice_owner",
 }
 
 
@@ -45,39 +49,74 @@ def status_allows(session: DiscoverSession, requires: list[str] | None) -> bool:
 
 
 DOMAIN_KEYWORDS = {
-    "software": ["software", "coding", "developer", "programming", "apps", "web", "engineer"],
+    # a keyword REFERENCE, never the only method — the LLM path normalizes
+    # professions this list has never heard of. "engineer" alone is not
+    # software: a biomedical engineer at a hospital is health + engineering.
+    "software": ["software", "coding", "developer", "programming", "apps", "web"],
     "logistics": ["logistics", "supply chain", "warehouse", "shipping"],
     "design": ["design", "designer", "brand", "visual"],
     "marketing": ["marketing", "growth", "ads", "content"],
-    "finance": ["finance", "accounting", "investment", "banking"],
-    "health": ["health", "medical", "clinic", "nurse", "doctor"],
-    "education": ["teacher", "teaching", "education", "tutor"],
+    "finance": ["finance", "accounting", "investment", "banking", "investor",
+                "venture capital", "fund"],
+    "health": ["health", "medical", "clinic", "nurse", "doctor", "hospital",
+               "patient", "physician", "surgeon", "dental", "therapist", "medicine"],
+    "legal": ["law firm", "lawyer", "attorney", "legal", "advocate", "paralegal"],
+    "education": ["teacher", "teaching", "education", "tutor", "school",
+                  "professor", "lecturer"],
+    "hospitality": ["restaurant", "cafe", "hotel", "chef", "catering", "bakery"],
+    "architecture": ["architect", "architecture"],
+    "research": ["research", "researcher", "scientist", "academic"],
+    "agriculture": ["farm", "farming", "agriculture"],
     "operations": ["operations", "process", "ops"],
     "sales": ["sales", "selling", "business development"],
-    "engineering": ["engineering", "mechanical", "electrical", "civil"],
+    "engineering": ["engineering", "engineer", "mechanical", "electrical", "civil"],
 }
+
+
+def _detect_domain(t: str) -> str | None:
+    """Most-evidence-wins, never first-match-wins: the domain with the most
+    matched keywords, ties broken by the longer (more specific) match."""
+    best, best_key = (0, 0), None
+    for domain, words in DOMAIN_KEYWORDS.items():
+        hits = [w for w in words if w in t]
+        score = (len(hits), max((len(w) for w in hits), default=0))
+        if hits and score > best:
+            best, best_key = score, domain
+    return best_key
+
+
+_PRACTICE_WORDS = ("clinic", "practice", "firm", "studio", "restaurant", "shop",
+                   "store", "salon", "agency", "school", "farm", "workshop", "gym",
+                   "pharmacy", "lab", "bakery", "hotel", "cafe", "garage",
+                   "consultancy", "gallery", "surgery")
 
 
 def heuristic_extract(text: str) -> dict:
     """Deterministic extraction so the engine adapts even with the LLM offline.
     One natural answer may close multiple uncertainties (status, domain,
     independent work, experience)."""
+    import re as _re
     t = text.lower()
     facts: dict = {}
     if any(w in t for w in ("student", "studying", "university", "college", "final year", "undergrad")):
         facts["current_status"] = "student"
     if any(w in t for w in ("freelanc", "clients of my own", "my own clients", "side project", "side business")):
         facts["freelance_experience"] = True
+    m = _re.search(r"\bi (?:run|own|operate|manage) (?:my|a|an|our)?\s*(?:own\s+)?(" +
+                   "|".join(_PRACTICE_WORDS) + r")\b", t)
+    if m:
+        facts["runs_own_practice"] = True
+        facts["practice_kind"] = m.group(1)
+        facts["current_status"] = facts.get("current_status") or "practice_owner"
     if any(w in t for w in ("founder", "my company", "my startup", "my business", "co-founder")):
         facts["current_status"] = facts.get("current_status") or "founder"
     if any(w in t for w in ("my team", "team of", "direct reports", "manage a team",
                             "manage people", "i lead a team")):
         facts["management_exposure"] = True
     # bare "I manage <software things>" is ambiguous — never a management fact
-    for domain, words in DOMAIN_KEYWORDS.items():
-        if any(w in t for w in words):
-            facts["domain"] = domain
-            break
+    domain = _detect_domain(t)
+    if domain:
+        facts["domain"] = domain
     import re
     m = re.search(r"(\d+)\s*(?:\+\s*)?years?", t)
     if m:
@@ -99,7 +138,8 @@ def apply_extracted_facts(session: DiscoverSession, facts: dict) -> list[str]:
         pc["current_status"] = facts["current_status"]
         changed.append("current_status")
     for key in ("freelance_experience", "management_exposure", "builds_things",
-                "commercial_evidence", "years_mentioned"):
+                "commercial_evidence", "years_mentioned", "runs_own_practice",
+                "practice_kind", "career_continuity"):
         if key in facts and key not in pc:
             pc[key] = facts[key]
             changed.append(key)

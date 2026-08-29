@@ -46,30 +46,6 @@
     particleHost.appendChild(carrier);
   });
 
-  /* ---------- connector: active chapter -> orange node ---------- */
-  const connector = document.querySelector(".connector");
-  const activeLi = document.querySelector(".chapters li.active");
-  const activeNode = document.getElementById("activeNode");
-  function layoutConnector() {
-    if (!connector || !activeLi || !activeNode) return;
-    if (getComputedStyle(connector).display === "none") return;
-    const a = activeLi.getBoundingClientRect();
-    const n = activeNode.getBoundingClientRect();
-    const x1 = a.right + 18;
-    const y1 = a.top + a.height * 0.42;
-    const x2 = n.left + n.width / 2 - 10;
-    const y2 = n.top + n.height / 2;
-    const dx = x2 - x1, dy = y2 - y1;
-    connector.style.left = x1 + "px";
-    connector.style.top = y1 + "px";
-    connector.style.width = Math.hypot(dx, dy) + "px";
-    connector.style.transform = "rotate(" + Math.atan2(dy, dx) + "rad)";
-    connector.style.transformOrigin = "0 50%";
-  }
-  layoutConnector();
-  window.addEventListener("resize", layoutConnector);
-  setTimeout(layoutConnector, 600);
-
   /* ---------- parallax ---------- */
   /* intro layers */
   const introPlx = [
@@ -97,6 +73,29 @@
     tx = (e.clientX / window.innerWidth - 0.5) * 2;
     ty = (e.clientY / window.innerHeight - 0.5) * 2;
   });
+  /* travelling nodes vs hero copy: every lap the orbiting portraits cross the
+     centered text column — while one overlaps a line, its wrapper fades back
+     (.veiled) so the words stay clean, then it returns on the far side */
+  const travellers = Array.from(document.querySelectorAll(".orbit-system .img-node"))
+    .map(fig => ({ fig, wrap: fig.closest(".unrot") }))
+    .filter(t => t.wrap);
+  const heroCopy = Array.from(document.querySelectorAll(
+    ".hero-inner .kicker, .hero-inner .headline, .hero-inner .purpose, " +
+    ".hero-inner .support, .hero-inner .promise, .hero-inner .have-audit"
+  ));
+  function updateNodeVeils() {
+    travellers.forEach(({ fig, wrap }) => {
+      const n = fig.getBoundingClientRect();
+      const hit = heroCopy.some(el => {
+        const t = el.getBoundingClientRect();
+        return n.left < t.right + 8 && n.right > t.left - 8 &&
+               n.top < t.bottom + 8 && n.bottom > t.top - 8;
+      });
+      wrap.classList.toggle("veiled", hit);
+    });
+  }
+
+  let veilTick = 0;
   (function raf() {
     cx += (tx - cx) * 0.045;
     cy += (ty - cy) * 0.045;
@@ -104,6 +103,7 @@
       introPlx.forEach(({ el, f }) => {
         el.style.translate = (cx * f) + "px " + (cy * f) + "px";
       });
+      if (++veilTick % 10 === 0) updateNodeVeils();
     } else {
       chPlx.forEach(({ el, f }) => {
         el.style.translate = (cx * f) + "px " + (cy * f) + "px";
@@ -122,8 +122,10 @@
   cta.addEventListener("pointerleave", () => document.body.classList.remove("cta-hover"));
 
   /* ---------- cinematic departure ---------- */
+  /* The journey pauses on the overview — the four sages and their chapters —
+     before Chapter I. Direct navigation (menu, journey map) skips it. */
   let cueTimer = null;
-  cta.addEventListener("click", () => {
+  function departIntro(showOverview) {
     if (departed || transitioning) return;
     departed = true;
     transitioning = true;
@@ -135,13 +137,45 @@
       document.body.classList.remove("pre-depart");
       document.body.classList.add("depart");
     }, 480);
-    /* step 3-5: light takes over, the circle becomes the person */
+    /* step 3-5: light takes over — the overview (or Chapter I) opens inside it */
     setTimeout(() => {
-      document.body.classList.add("arrived");
-      cueTimer = setTimeout(() => document.body.classList.add("cue"), 2800);
+      if (showOverview) {
+        document.body.classList.add("overview-open");
+      } else {
+        document.body.classList.add("arrived");
+        cueTimer = setTimeout(() => document.body.classList.add("cue"), 2800);
+      }
     }, 1700);
     setTimeout(() => { transitioning = false; }, 3200);
-  });
+  }
+  cta.addEventListener("click", () => departIntro(true));
+
+  /* ---------- overview -> Chapter I ---------- */
+  function enterChapterOne() {
+    if (transitioning) return;
+    transitioning = true;
+    document.body.classList.add("ovv-leave");
+    setTimeout(() => {
+      document.body.classList.add("arrived");
+      clearTimeout(cueTimer);
+      cueTimer = setTimeout(() => document.body.classList.add("cue"), 2800);
+    }, 650);
+    setTimeout(() => {
+      document.body.classList.remove("overview-open", "ovv-leave");
+      transitioning = false;
+    }, 1900);
+  }
+  /* overview -> back to the beginning */
+  function ovvReturn() {
+    if (transitioning) return;
+    document.body.classList.remove("overview-open", "ovv-leave");
+    setTimeout(() => {
+      document.body.classList.remove("depart");
+      departed = false;
+    }, 150);
+  }
+  document.getElementById("ovvCue").addEventListener("click", enterChapterOne);
+  document.getElementById("ovvBack").addEventListener("click", ovvReturn);
 
 
   /* ---------- pre-decode all chapter artwork (prevents first-reveal stall) ---------- */
@@ -276,7 +310,8 @@
       if (dest === "chapter") {
         leaveCh4(); leaveCh3(); leaveCh2();
         document.body.classList.remove("scene-open", "enter-scene");
-        if (!document.body.classList.contains("arrived") && !departed) setTimeout(() => cta.click(), 350);
+        if (document.body.classList.contains("overview-open")) setTimeout(enterChapterOne, 350);
+        else if (!document.body.classList.contains("arrived") && !departed) setTimeout(() => departIntro(false), 350);
       } else if (dest === "chapter2") {
         leaveCh4(); leaveCh3();
         setTimeout(gotoCh2, 300);
@@ -288,6 +323,7 @@
       } else if (dest === "intro") {
         leaveCh4(); leaveCh3(); leaveCh2();
         if (document.body.classList.contains("arrived")) setTimeout(() => document.getElementById("chBack").click(), 350);
+        else if (document.body.classList.contains("overview-open")) setTimeout(ovvReturn, 350);
       }
     });
   });
@@ -530,6 +566,11 @@
     if (stackedFlow.matches && !departed) return;
     if (b.contains("scene4-open") || b.contains("dx-open") || transitioning || overlayOpen()) return;
     if (window.UnbifyBusy && window.UnbifyBusy.active()) return;   // a wait is already exclusive
+    /* a scrollable overview is still being read — the gesture scrolls, not advances */
+    if (b.contains("overview-open")) {
+      const ovv = document.getElementById("overview");
+      if (ovv && ovv.scrollHeight - ovv.scrollTop - ovv.clientHeight > 40) return;
+    }
     lastAdvance = now;
     if (b.contains("ch4")) {
       enterTransformation();
@@ -539,6 +580,8 @@
       enterReflection();
     } else if (b.contains("arrived")) {
       enterScene();
+    } else if (b.contains("overview-open")) {
+      enterChapterOne();
     } else if (!departed) {
       cta.click();
     }
@@ -584,7 +627,6 @@
     setTimeout(() => {
       document.body.classList.remove("depart");
       departed = false;
-      layoutConnector();
     }, 900);
   });
 })();

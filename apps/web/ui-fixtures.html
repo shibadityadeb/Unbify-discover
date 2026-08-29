@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UNBIFY — dynamic intelligence UI fixtures</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=EB+Garamond&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="discover.css">
+<style>
+  /* the harness chrome only — everything rendered below the bar is the real product */
+  .fixbar { position: fixed; top: 0; left: 0; right: 0; z-index: 300;
+    display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 12px;
+    background: #3c3733; }
+  .fixbar button { font: 12px "Jost", sans-serif; padding: 4px 10px;
+    border-radius: 999px; border: 1px solid #97866e; background: #55524b;
+    color: #f5ead6; cursor: pointer; }
+  .fixbar button.on { background: #c9a76e; color: #3c3733; }
+</style>
+</head>
+<body>
+<div class="fixbar" id="fixbar"></div>
+<script>
+/* Fixture harness for the adaptive presentation system (§29 of the UI spec).
+   It stubs fetch and drives the REAL renderMaterialization through extreme
+   payload shapes — nothing below the bar is mocked UI. */
+(function () {
+  const gap = (i, long) => ({
+    label: long
+      ? `Unknown ${i}: a deliberately long uncertainty label that runs across the card to test wrapping behavior in the compact list`
+      : `Unknown ${i}: a short uncertainty`,
+    why: long
+      ? "This explanatory line is intentionally verbose so that the two-line clamp and the keyboard-accessible expansion behavior can be verified against genuinely long generated copy that would otherwise dominate the page. ".repeat(2)
+      : "one quick answer would sharpen everything after it",
+  });
+  const cap = i => ({ label: `Capability ${i}`, strength: ["clear", "likely", "early"][i % 3],
+                      supportedBy: ["your choices in Chapter II"] });
+  const readings = [
+    { label: "Demand for this work", reading: "rising in stored postings (+18% / 90d)",
+      usable: true, sourceCount: 3, freshnessDays: 4, sources: ["BLS projections", "stored postings"] },
+    { label: "Independent practice", reading: "not enough evidence to say",
+      usable: false, sourceCount: 1, freshnessDays: 40, sources: ["seed labor statistics"] },
+  ];
+  const direction = {
+    key: "d1", label: "Fractional operations partner",
+    whyThisAppeared: "Your evidence kept pairing systems thinking with real commercial exposure.",
+    whatYouHave: ["process analysis", "client trust"], missing: ["pricing discipline"],
+    whatMakesItRealistic: "You already run this shape of work informally.",
+    whatMakesItRisky: "Pipeline is unproven.",
+    marketEvidence: "3 sources, refreshed this week.",
+    experiment: { action: "Quote one real engagement end to end this week.",
+                  teaches: "whether the price survives contact", effort: "2 evenings" },
+    confidenceLabel: "moderate confidence", evidenceFreshness: 4,
+  };
+  const base = {
+    type: "materialization", next: "DISCOVER_WORKSPACE",
+    intro: ["Here's what four chapters actually produced."],
+    position: { heading: "Where you stand",
+      context: [{ label: "Status", value: "running a studio" }],
+      evidence: [{ label: "Strongest signal", value: "systems thinking" }],
+      unclear: ["how much downside you'd accept"] },
+    capabilities: [cap(1), cap(2), cap(3)],
+    leverage: [{ label: "Client trust", note: "people already pay you",
+                 basis: "stated commercial evidence" }],
+    gaps: [gap(1), gap(2), gap(3)],
+    insights: null, venture: null, directions: [], showDirections: false,
+    explore: { note: "A few quick questions about how you run it.",
+               cta: "Explore something interesting for you →", surfaces: [] },
+    productRoutes: [], cta: "Enter your Discover space →",
+  };
+  const FIXTURES = {
+    "2 short cards": { ...base, capabilities: [cap(1)], leverage: [],
+      gaps: [gap(1)], position: base.position },
+    "10 cards": { ...base,
+      capabilities: [1,2,3,4,5,6].map(cap),
+      leverage: [1,2].map(i => ({ label: `Asset ${i}`, note: "compounding", basis: "measured" })),
+      venture: { strengths: [1,2,3,4].map(i => ({ label: `Strength ${i}`,
+        strength: "clear", inYourBusiness: "it shows up weekly" })),
+        thinSpots: [gap(4), gap(5)], market: { heading: "What the market says", readings } } },
+    "one extremely long card": { ...base,
+      gaps: [gap(1, true)], capabilities: [ {...cap(1),
+        label: "An unusually long capability name that a generated profile could plausibly produce for a niche specialization" } ] },
+    "empty market evidence": { ...base, venture: {
+      strengths: [], thinSpots: [],
+      market: { heading: "What the market says",
+        note: "We haven't pinned down which market you're actually in yet, so there's nothing here we could say accurately.",
+        readings: [] } } },
+    "12 unknowns": { ...base,
+      gaps: Array.from({ length: 12 }, (_, i) => gap(i + 1, i % 4 === 3)) },
+    "one recommendation only": { ...base, showDirections: true,
+      directions: [direction], gaps: [], capabilities: [], leverage: [] },
+    "multiple evidence sources": { ...base, venture: {
+      strengths: [], thinSpots: [],
+      market: { heading: "What the market says", occupation: "operations consultant",
+        readings } } },
+    "mixed confidence": { ...base, showDirections: true,
+      directions: [direction,
+        { ...direction, key: "d2", label: "Systems teaching",
+          confidenceLabel: "limited evidence", evidenceFreshness: 60 }],
+      venture: { strengths: [], thinSpots: [],
+        market: { heading: "What the market says", readings } } },
+    "broken section survives": (() => {
+      const b = JSON.parse(JSON.stringify(base));
+      /* a malformed entry: the section throws, the error state must appear
+         and every OTHER section must still render */
+      b.capabilities = [null];
+      return b;
+    })(),
+  };
+
+  try { localStorage.setItem("unbify-auth", JSON.stringify({ token: "fixture", user: { email: "fixture@unbify.test" } })); } catch (e) {}
+
+  let current = Object.keys(FIXTURES)[0];
+  const realFetch = window.fetch;
+  window.fetch = (url) => {
+    const u = String(url);
+    const json = obj => Promise.resolve(new Response(JSON.stringify(obj),
+      { status: 200, headers: { "Content-Type": "application/json" } }));
+    if (u.endsWith("/v1/discover/sessions"))
+      return json({ sessionId: "fixture", state: "MATERIALIZATION",
+                    interaction: FIXTURES[current] });
+    if (u.includes("/auth/claim") || u.includes("/objects/status")
+        || u.includes("/advance") || u.includes("/experiments"))
+      return json({ ok: true, sessionId: "fixture", state: "MATERIALIZATION",
+                    interaction: FIXTURES[current] });
+    return realFetch(url);
+  };
+
+  const bar = document.getElementById("fixbar");
+  Object.keys(FIXTURES).forEach(name => {
+    const b = document.createElement("button");
+    b.textContent = name;
+    if (name === current) b.classList.add("on");
+    b.addEventListener("click", () => {
+      current = name;
+      bar.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+      document.getElementById("dx")?.remove();
+      window.__dxReset && window.__dxReset();
+      location.hash = encodeURIComponent(name);
+      location.reload();
+    });
+    bar.appendChild(b);
+  });
+  const fromHash = decodeURIComponent(location.hash.slice(1));
+  if (FIXTURES[fromHash]) {
+    current = fromHash;
+    bar.querySelectorAll("button").forEach(x =>
+      x.classList.toggle("on", x.textContent === fromHash));
+  }
+  window.addEventListener("load", () => {
+    setTimeout(() => window.UnbifyDiscover.open("self_discovery"), 60);
+  });
+})();
+</script>
+<script src="discover.js"></script>
+</body>
+</html>

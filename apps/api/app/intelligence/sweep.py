@@ -24,6 +24,10 @@ def run_live_market_sweep(db: Session, job: IntelligenceJob) -> dict:
         from . import pipeline
         pipeline.run(db, session, force=True, sweep="inline")
         recomputed = True
+        # fresh market evidence should reach the prepared workspace promptly,
+        # not wait out the snapshot TTL (no-op before the workspace exists)
+        from . import workspace_snapshot as ws_snap
+        ws_snap.request_build(db, session, reason="market_sweep", force=True)
     return {"queries": len(queries),
             "postings": sum(r.get("postings") or 0 for r in runs),
             "failed": sum(1 for r in runs if not r.get("ok")),

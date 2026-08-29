@@ -22,11 +22,15 @@ RELIABILITY_BY_KIND = {
     "explicit_fact": 1.0, "correction": 0.95, "calibration": 0.85,
     "professional_history": 0.8, "behavioral_choice": 0.55,
     "free_text_extraction": 0.5, "outcome": 0.9,
+    # meaning-similarity against construct anchors: the weakest tier by
+    # design — it supports, it never decides (Human Representation V2)
+    "semantic_inference": 0.35,
 }
 
 SOURCE_TO_KIND = {
     "calibration_agree": "calibration", "calibration_partial": "calibration",
     "calibration_correction": "correction", "micro_reflection": "free_text_extraction",
+    "semantic_inference": "semantic_inference",
 }
 
 
@@ -229,6 +233,11 @@ def cascade_invalidate(db: Session, session: DiscoverSession, construct: str) ->
         counters["lives_generated"] = False   # regenerate with corrected state
         invalidated.append("lives_generated_flag")
     session.counters = counters
+    # a correction is the strongest kind of profile change — the prepared
+    # My UNBIFY snapshot rebuilds in the background (no-op pre-workspace)
+    from .intelligence import workspace_snapshot as ws_snap
+    if ws_snap.request_build(db, session, reason="correction") is not None:
+        invalidated.append("workspace_snapshot")
     return invalidated
 
 

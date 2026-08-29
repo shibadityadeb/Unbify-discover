@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from ..models import (DiscoverSession, Opportunity, RecommendationItem,
                       RecommendationSet, WILicenseRequirement, WIOccupation,
-                      WIOccupationTransition, WIOpportunitySnapshot, WIProblem)
+                      WIOccupationCapability, WIOccupationTransition,
+                      WIOpportunitySnapshot, WIProblem)
 from . import ontology, signals
 
 RANKING_VERSION = "world_rank_v1"
@@ -61,12 +62,15 @@ def _capability_fit(user_vec: dict[str, float], occ_caps: dict[str, float]) -> t
 
 
 def _license_gate(db: Session, session: DiscoverSession, occ: WIOccupation,
-                  current_occ_ids: set[str], specialization_of_current: bool = False) -> dict:
+                  current_occ_ids: set[str], specialization_of_current: bool = False,
+                  reqs: list | None = None) -> dict:
     """Never recommend regulated practice without eligibility awareness. A
-    specialization of the user's own licensed field builds on that license."""
+    specialization of the user's own licensed field builds on that license.
+    `reqs` may be prefetched by the caller (batched); None means query here."""
     if not occ.regulated:
         return {"required": False, "eligible": True, "note": None}
-    reqs = db.query(WILicenseRequirement).filter_by(occupation_id=occ.id).all()
+    if reqs is None:
+        reqs = db.query(WILicenseRequirement).filter_by(occupation_id=occ.id).all()
     note = reqs[0].requirement if reqs else "professional licensing applies"
     if occ.id in current_occ_ids:
         return {"required": True, "eligible": True, "note": f"{note} — your current field"}
@@ -93,17 +97,26 @@ def generate_candidates(db: Session, session: DiscoverSession,
                 "why": "no supported capability evidence yet"}
 
     occs = db.query(WIOccupation).filter_by(status="active").all()
-    # The whole transitions table was being re-fetched inside the loop, once per
-    # occupation, though it never depends on the occupation. Against a distant
-    # database that was ~24 extra round trips per call and the single largest
-    # cost in generating candidates.
+    # Everything the per-occupation loop needs is fetched in FOUR queries up
+    # front. The loop previously issued occupation_capabilities + two
+    # signal_for lookups + a license query PER OCCUPATION — ~130 round trips
+    # per pass against a remote database, the single largest cost of opening
+    # any tile built on candidate generation.
     transitions_by_target: dict[str, list] = {}
     for t in db.query(WIOccupationTransition).all():
         if t.from_occupation_id in current_ids:
             transitions_by_target.setdefault(t.to_occupation_id, []).append(t)
+    caps_by_occ: dict[str, dict[str, float]] = {}
+    for r in db.query(WIOccupationCapability).all():
+        caps_by_occ.setdefault(r.occupation_id, {})[r.capability_id] = r.weight
+    reqs_by_occ: dict[str, list] = {}
+    for r in db.query(WILicenseRequirement).all():
+        reqs_by_occ.setdefault(r.occupation_id, []).append(r)
+    sig = signals.signals_bulk(
+        db, ("demand_direction", "self_employment_prevalence"), geography)
     candidates: list[dict] = []
     for occ in occs:
-        occ_caps = ontology.occupation_capabilities(db, occ.id)
+        occ_caps = caps_by_occ.get(occ.id, {})
         fit, transfers, missing = _capability_fit(user_vec, occ_caps)
         # ranking keeps the default floor; an exploration view can ask for a
         # wider net, because seeing an adjacent field at a stated low fit is
@@ -113,9 +126,10 @@ def generate_candidates(db: Session, session: DiscoverSession,
         transitions_in = transitions_by_target.get(occ.id, [])
         is_transition_target = bool(transitions_in)
         is_specialization = any(t.kind == "specialization" for t in transitions_in)
-        licensing = _license_gate(db, session, occ, current_ids, is_specialization)
-        demand_sig = signals.signal_for(db, occ.id, "demand_direction", geography)
-        se_sig = signals.signal_for(db, occ.id, "self_employment_prevalence", geography)
+        licensing = _license_gate(db, session, occ, current_ids, is_specialization,
+                                  reqs=reqs_by_occ.get(occ.id, []))
+        demand_sig = sig.get((occ.id, "demand_direction"))
+        se_sig = sig.get((occ.id, "self_employment_prevalence"))
         pathways = list(occ.pathway_potentials or ["employment"])
         for pathway in pathways:
             if licensing["required"] and not licensing["eligible"] and pathway not in ("training",):
@@ -173,6 +187,15 @@ def generate_candidates(db: Session, session: DiscoverSession,
 def rank(candidates: list[dict], session: DiscoverSession, intent: str | None = None) -> list[dict]:
     w = INTENT_WEIGHTS.get(intent, INTENT_WEIGHTS[None])
     pc = session.practical_context or {}
+    # V5: the person's current world shapes eligibility of the whole list —
+    # capability similarity alone must never carry an occupation from a
+    # different world past someone who said they are staying in theirs.
+    # Structural, not per-profession: the factor reads only continuity and
+    # each candidate's own relationship flags (current field / documented
+    # transition), never an occupation name.
+    from ..intelligence import current_world as world_svc
+    world = world_svc.read(session)
+    continuity = world["continuity"]["preference"]
     ranked = []
     for c in candidates:
         factors: dict[str, float] = {}
@@ -180,6 +203,12 @@ def rank(candidates: list[dict], session: DiscoverSession, intent: str | None = 
         # actual experience is the strongest evidence there is — the user's
         # own field and its documented transitions outrank inferred fits
         factors["experience_leverage"] = 0.7 if c["isCurrentField"] else (0.4 if c["isKnownTransition"] else 0.0)
+        if continuity in ("preserve_current_profession", "mostly_preserve"):
+            factors["world_continuity"] = (0.5 if c["isCurrentField"]
+                                           else 0.1 if c["isKnownTransition"]
+                                           else -0.75)
+        elif continuity == "actively_wants_switch":
+            factors["world_continuity"] = -0.15 if c["isCurrentField"] else 0.2
         demand = c["market"]["demand"]
         factors["market_demand"] = ((demand - 0.35) * c["market"]["confidence"]
                                     * w.get("demand", 1.0)) if demand is not None else 0.0
@@ -250,10 +279,14 @@ def _why_now(c: dict) -> str:
 
 
 def recommend(db: Session, session: DiscoverSession, intent: str | None = None,
-              profile_version_id: str | None = None) -> RecommendationSet | None:
+              profile_version_id: str | None = None,
+              gen: dict | None = None) -> RecommendationSet | None:
     """Full pipeline; materializes candidates as Opportunity rows + a ranked,
-    explained RecommendationSet + a reproducible snapshot. None = abstained."""
-    gen = generate_candidates(db, session)
+    explained RecommendationSet + a reproducible snapshot. None = abstained.
+    `gen` may be a precomputed generate_candidates result — the explore tile
+    needs both the ranked map and the wide list, and was paying for two full
+    generation sweeps per open."""
+    gen = gen or generate_candidates(db, session)
     if gen["status"] != "ok":
         return None
     ranked = rank(gen["candidates"], session, intent)[:3]

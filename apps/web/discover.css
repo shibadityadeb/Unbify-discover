@@ -294,6 +294,26 @@ body.dx-open .dx { visibility: visible; opacity: 1; transition: opacity 1s ease 
 .ws-tab.active { color: #6d5a3a; }
 .ws-tab.active::after { transform: scaleX(1); }
 .ws-body { margin-top: 4.5vh; text-align: center; }
+/* My UNBIFY — the activation layer above the tools */
+.ws-mu {
+  max-width: 620px; margin: 0 auto 4vh; padding: 22px 26px 24px; text-align: center;
+  background: rgba(253,249,240,.55); border: 1px solid rgba(201,167,110,.4);
+  border-radius: 8px; box-shadow: 0 10px 34px rgba(160,120,60,.08);
+}
+.ws-mu-summary { font-family: var(--serif); font-size: 17px; color: #6d5a3a; line-height: 1.5; }
+.ws-mu-k {
+  margin-top: 16px; font-family: var(--sans); font-size: 10px; letter-spacing: .28em;
+  text-transform: uppercase; color: #ab9668;
+}
+.ws-mu-name { margin-top: 6px; font-family: var(--serif); font-size: 21px; color: #74561f; }
+.ws-mu-why { margin-top: 6px; font-size: 13.5px; color: #8a795c; line-height: 1.55; }
+.ws-mu-none { margin-top: 12px; font-size: 13.5px; color: #8a795c; line-height: 1.55; }
+.ws-mu-primary .ws-mu-go { margin-top: 12px; }
+.ws-mu-secondary { margin-top: 8px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.ws-mu-popup { margin-top: 18px; padding-top: 16px; border-top: 1px dashed rgba(201,167,110,.45); }
+.ws-mu-q { margin-top: 6px; font-family: var(--serif); font-size: 16px; color: #6d5a3a; }
+.ws-mu-opts { margin-top: 10px; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+
 .ws-actions { display: flex; flex-direction: column; gap: 12px; max-width: 620px; margin: 0 auto; }
 .ws-action {
   display: flex; align-items: baseline; gap: 16px; text-align: left;
@@ -571,20 +591,39 @@ body.dx-open .dx { visibility: visible; opacity: 1; transition: opacity 1s ease 
 /* A summary you take in, not a document you read through. Sections used to
    stack end to end with 10vh between them, so the findings began several
    scrolls below the fold and nothing could be compared side by side. */
-.dx-matpage { min-height: 100%; padding: 5vh 0 8vh; display: flex; flex-direction: column;
-  align-items: stretch; gap: 24px; width: min(1040px, 94vw); margin: 0 auto; }
-/* Multi-column rather than grid: the panels are different heights, and a grid
-   left one stranded on its own row with dead space beside it. Columns balance
-   the flow instead, so the page reads as one board. */
-.dx-mat-columns { columns: 2 400px; column-gap: 20px; width: 100%; }
+.dx-matpage { min-height: 100%; padding: 4vh 0 5vh; display: flex; flex-direction: column;
+  align-items: stretch; gap: 22px; width: min(1040px, 94vw); margin: 0 auto; }
+/* An importance-aware grid, not balancing columns: every panel is exactly as
+   tall as its content (align-items: start — no stretching to match a
+   neighbor), a dense panel earns the full row (.wide), a thin one shares a
+   row, and DOM order stays the reading order. */
+.dx-mat-columns {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 18px; width: 100%; align-items: start;
+}
 .dx-mat-sec { width: 100%; opacity: 0; transform: translateY(14px);
   transition: opacity .7s ease, transform .7s cubic-bezier(.3,.6,.3,1); }
-/* a panel inside the grid gets its own ground so the columns read as columns */
+/* a panel inside the grid gets its own ground so the grid reads as a board */
 .dx-mat-columns > .dx-mat-sec {
   border: 1px solid rgba(163, 118, 47, .18); border-radius: 14px;
-  padding: 18px 20px; background: rgba(255, 252, 245, .55);
-  break-inside: avoid; -webkit-column-break-inside: avoid;
-  display: inline-block; width: 100%; margin-bottom: 20px;
+  padding: 16px 18px; background: rgba(255, 252, 245, .55);
+  height: auto;
+}
+/* content decides the span: many entries → the full row */
+.dx-mat-columns > .dx-mat-sec.wide { grid-column: 1 / -1; }
+/* a compact list panel keeps its quiet footprint */
+.dx-mat-columns > .dx-mat-sec.compact { padding: 14px 18px; }
+/* a deliberately small informational state — never a large blank card */
+.dx-mat-columns > .dx-mat-sec.slim {
+  padding: 12px 16px; background: rgba(163, 118, 47, .04);
+  border-style: dashed;
+}
+/* readings present but none strong enough to state as fact */
+.dx-mat-sec.limited { opacity: 1; }
+.dx-mkt-none { font-family: var(--serif); font-size: 15.5px; color: #6d5320; }
+.dx-mkt-none-why {
+  font-family: var(--sans); font-size: 11.5px; line-height: 1.55;
+  color: #a98f5e; margin-top: 5px; font-style: italic;
 }
 .dx-mat-sec.in { opacity: 1; transform: translateY(0); }
 .dx-mat-h { font-family: var(--sans); font-size: 10px; letter-spacing: .32em; text-transform: uppercase;
@@ -1100,3 +1139,271 @@ body.dx-busy-on { cursor: progress; }
 .dx-path-adventure { background: rgba(192, 122, 69, .16); color: #8a5a2e; }
 .dx-path-entrepreneurial { background: rgba(151, 110, 160, .14); color: #6d4f74; }
 .dx-path-curiosity { background: rgba(151, 134, 110, .16); color: #6e6557; }
+
+/* ---- Coming-soon tiles: visible ambition, honest state ---- */
+.ws-action-soon,
+.ws-action-soon:hover {
+  opacity: 0.5;
+  cursor: default;
+  pointer-events: none;
+  filter: saturate(0.4);
+}
+.ws-soon-chip {
+  font-family: var(--sans); font-size: 11px; letter-spacing: 0.06em;
+  text-transform: uppercase; color: #8a8574;
+  border: 1px solid rgba(151, 134, 110, .35); border-radius: 999px;
+  padding: 3px 10px; white-space: nowrap; align-self: center;
+}
+
+/* ---- AI Leverage Field: what AI unlocks for you ---- */
+.ws-alf-head { margin: 6px 0 18px; }
+.ws-alf-summary {
+  font-family: var(--serif, Georgia, serif); font-style: italic;
+  font-size: 15.5px; line-height: 1.6; color: #5d5347; max-width: 44em;
+}
+.ws-alf-chain {
+  margin: 16px 0 4px; padding: 16px 18px; max-width: 34em;
+  background: rgba(253, 248, 236, .7);
+  border: 1px solid rgba(163, 118, 47, .28); border-radius: 12px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+}
+.ws-alf-k {
+  font-family: var(--sans); font-size: 10.5px; letter-spacing: .22em;
+  text-transform: uppercase; color: #a3762f; margin-bottom: 4px;
+}
+.ws-alf-step { font-family: var(--serif, Georgia, serif); font-size: 15px; color: #4c443b; }
+.ws-alf-step.ws-alf-ai { color: #8a5a2e; }
+.ws-alf-step.ws-alf-new { color: #55663f; }
+.ws-alf-arrow { color: #c9a76e; font-size: 13px; line-height: 1; margin-left: 8px; }
+.ws-alf-guardrail {
+  margin-top: 10px; font-family: var(--sans); font-size: 12px; color: #8a8574;
+}
+.ws-alf-tier { margin-top: 20px; }
+.ws-alf-tier-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.ws-alf-tier-head em {
+  font-style: normal; font-family: var(--sans); font-weight: 500;
+  font-size: 12px; letter-spacing: .3em; color: #a3762f;
+}
+.ws-alf-tier-head span { font-family: var(--sans); font-size: 12.5px; color: #8a8574; }
+.ws-alf-move {
+  padding: 14px 16px; margin-bottom: 10px;
+  background: rgba(253, 248, 236, .6);
+  border: 1px solid rgba(163, 118, 47, .22); border-radius: 12px;
+}
+.ws-alf-move.dimmed { opacity: .45; }
+.ws-alf-activity { font-family: var(--serif, Georgia, serif); font-size: 16px; color: #4c443b; }
+.ws-alf-shape {
+  display: inline-block; margin-right: 10px; padding: 2px 10px;
+  font-family: var(--sans); font-size: 10.5px; letter-spacing: .14em;
+  text-transform: uppercase; color: #8a5a2e;
+  background: rgba(192, 122, 69, .14); border-radius: 999px;
+}
+.ws-alf-change { margin-top: 6px; font-family: var(--sans); font-size: 13px; line-height: 1.6; color: #55524b; }
+.ws-alf-roles { margin-top: 8px; display: grid; grid-template-columns: 34px 1fr; gap: 2px 8px; }
+.ws-alf-roles dt {
+  font-family: var(--sans); font-size: 10.5px; letter-spacing: .16em;
+  text-transform: uppercase; color: #a3762f; padding-top: 2px;
+}
+.ws-alf-roles dd { font-family: var(--sans); font-size: 12.5px; color: #6e6557; }
+.ws-alf-mode { margin-top: 8px; font-family: var(--sans); font-size: 12.5px; color: #46617e; }
+.ws-alf-route { margin-top: 8px; font-family: var(--sans); font-size: 12.5px; color: #6e6557;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ws-alf-try { margin-top: 10px; }
+.ws-alf-exp {
+  margin-top: 10px; padding: 10px 12px; font-family: var(--sans);
+  font-size: 12.5px; line-height: 1.6; color: #55663f;
+  background: rgba(125, 155, 98, .1); border-radius: 8px;
+}
+
+/* ---- My AI Trajectory: the visual path ---- */
+.ws-ait-head { margin: 4px 0 16px; }
+.ws-ait-type {
+  font-family: var(--serif, Georgia, serif); font-size: 17px; color: #4c443b;
+}
+.ws-ait-type-why { margin-top: 4px; font-family: var(--sans); font-size: 12.5px; color: #8a8574; }
+.ws-ait-thin {
+  margin-top: 10px; padding: 8px 12px; font-family: var(--sans);
+  font-size: 12.5px; color: #8a5a2e; background: rgba(192, 122, 69, .1);
+  border-radius: 8px; max-width: 40em;
+}
+.ws-ait-path { display: flex; flex-direction: column; }
+.ws-ait-stage {
+  position: relative; padding: 12px 16px; margin-top: 2px;
+  background: rgba(253, 248, 236, .55);
+  border: 1px solid rgba(163, 118, 47, .2); border-radius: 12px;
+}
+.ws-ait-stage.emphasized {
+  background: rgba(253, 248, 236, .85);
+  border-color: rgba(163, 118, 47, .45);
+  box-shadow: 0 4px 18px rgba(90, 66, 24, .08);
+}
+.ws-ait-today { background: rgba(151, 134, 110, .1); border-style: dashed; }
+.ws-ait-drop {
+  display: block; text-align: center; color: #c9a76e;
+  font-size: 13px; line-height: 1; margin: -2px 0 6px;
+}
+.ws-ait-tag {
+  font-family: var(--sans); font-weight: 500; font-size: 11px;
+  letter-spacing: .26em; text-transform: uppercase; color: #a3762f;
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+}
+.ws-ait-tag em {
+  font-style: normal; font-family: var(--serif, Georgia, serif);
+  font-weight: 500; font-size: 15.5px; letter-spacing: 0;
+  text-transform: none; color: #4c443b;
+}
+.ws-ait-cert {
+  margin-left: auto; font-family: var(--sans); font-size: 10.5px;
+  letter-spacing: .06em; text-transform: none; padding: 2px 10px;
+  border-radius: 999px; white-space: nowrap;
+}
+.ws-ait-cert.grounded { background: rgba(125, 155, 98, .18); color: #55663f; }
+.ws-ait-cert.likely { background: rgba(110, 139, 168, .16); color: #46617e; }
+.ws-ait-cert.possible { background: rgba(151, 134, 110, .16); color: #6e6557; }
+.ws-ait-cert.uncertain { background: rgba(151, 134, 110, .12); color: #8a8574; }
+.ws-ait-line { margin-top: 6px; font-family: var(--sans); font-size: 13px; line-height: 1.6; color: #55524b; }
+.ws-ait-chips { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-ait-chip {
+  font-family: var(--sans); font-size: 11.5px; color: #6e6557;
+  background: rgba(151, 134, 110, .12); border: 1px solid rgba(151, 134, 110, .25);
+  border-radius: 999px; padding: 3px 11px;
+}
+.ws-ait-more {
+  margin-top: 8px; font-family: var(--sans); font-size: 11px;
+  letter-spacing: .12em; text-transform: uppercase; color: #97794a;
+  background: none; border: none; cursor: pointer; padding: 0;
+}
+.ws-ait-more:hover { color: #8a5a2e; }
+.ws-ait-detail { margin-top: 8px; }
+.ws-ait-detail ul { margin: 4px 0 0 18px; font-family: var(--sans); font-size: 12.5px; color: #55524b; }
+.ws-ait-k {
+  margin-top: 10px; font-family: var(--sans); font-size: 10.5px;
+  letter-spacing: .22em; text-transform: uppercase; color: #a3762f;
+}
+.ws-ait-cap { margin-top: 4px; font-family: var(--sans); font-size: 12.5px; color: #6e6557; }
+.ws-ait-cap em { font-style: normal; color: #8d6a2b; }
+.ws-ait-evidence { margin-top: 4px; font-family: var(--sans); font-size: 12px; color: #8a8574; }
+.ws-ait-cert-basis { margin-top: 8px; font-family: var(--serif, Georgia, serif); font-style: italic; font-size: 12.5px; color: #8a8574; }
+.ws-ait-mode { margin-top: 6px; font-family: var(--sans); font-size: 12.5px; color: #46617e; }
+.ws-ait-realization {
+  margin-top: 20px; padding: 14px 18px; max-width: 44em;
+  font-family: var(--serif, Georgia, serif); font-style: italic;
+  font-size: 15.5px; line-height: 1.65; color: #5d5347;
+  border-left: 2px solid rgba(163, 118, 47, .5);
+  background: rgba(253, 248, 236, .55);
+}
+.ws-ait-nextmove { margin-top: 16px; }
+.ws-ait-nextmove-why { margin-top: 4px; font-family: var(--sans); font-size: 12px; color: #8a8574; }
+.ws-ait-trying { margin-top: 10px; }
+
+/* ---- Field Intelligence: what's changing in your field ---- */
+.ws-fi-meta { font-family: var(--sans); font-size: 11.5px; color: #8a8574; margin: 2px 0 10px; }
+.ws-fi-insufficient {
+  margin-top: 10px; padding: 12px 14px; max-width: 44em;
+  font-family: var(--serif, Georgia, serif); font-style: italic;
+  font-size: 14.5px; line-height: 1.6; color: #6e6557;
+  background: rgba(151, 134, 110, .1); border-radius: 10px;
+}
+.ws-fi-head { font-family: var(--serif, Georgia, serif); font-size: 16px; color: #4c443b; margin-bottom: 12px; }
+.ws-fi-card {
+  padding: 14px 16px; margin-bottom: 12px;
+  background: rgba(253, 248, 236, .6);
+  border: 1px solid rgba(163, 118, 47, .22); border-radius: 12px;
+}
+.ws-fi-n {
+  font-family: var(--sans); font-weight: 500; font-size: 12px;
+  letter-spacing: .2em; color: #a3762f;
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+}
+.ws-fi-type { letter-spacing: .1em; text-transform: uppercase; font-size: 10.5px; color: #8a5a2e; }
+.ws-fi-contested {
+  font-size: 10.5px; letter-spacing: .04em; padding: 2px 10px; border-radius: 999px;
+  background: rgba(192, 122, 69, .16); color: #8a5a2e;
+}
+.ws-fi-fresh { margin-left: auto; font-size: 10.5px; letter-spacing: .04em; padding: 2px 10px; border-radius: 999px; }
+.ws-fi-fresh.fresh { background: rgba(125, 155, 98, .18); color: #55663f; }
+.ws-fi-fresh.recent { background: rgba(110, 139, 168, .16); color: #46617e; }
+.ws-fi-fresh.aging, .ws-fi-fresh.unknown { background: rgba(151, 134, 110, .16); color: #6e6557; }
+.ws-fi-fresh.stale { background: rgba(192, 122, 69, .14); color: #8a5a2e; }
+.ws-fi-claim { margin-top: 8px; font-family: var(--serif, Georgia, serif); font-size: 15.5px; line-height: 1.5; color: #4c443b; }
+.ws-fi-why { margin-top: 6px; font-family: var(--sans); font-size: 12.5px; line-height: 1.6; color: #55524b; }
+.ws-fi-why em { font-style: normal; font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: #a3762f; margin-right: 6px; }
+.ws-fi-evline { margin-top: 6px; font-family: var(--sans); font-size: 11.5px; color: #8a8574; }
+.ws-fi-acts { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+.ws-fi-act-out {
+  margin-top: 8px; padding: 9px 12px; font-family: var(--sans);
+  font-size: 12.5px; line-height: 1.6; color: #55663f;
+  background: rgba(125, 155, 98, .1); border-radius: 8px;
+}
+.ws-fi-src { margin-top: 8px; padding: 9px 12px; background: rgba(151, 134, 110, .08); border-radius: 8px; }
+.ws-fi-src-row { font-family: var(--sans); font-size: 11.5px; line-height: 1.7; color: #6e6557; }
+.ws-fi-src-row a { color: #8a5a2e; }
+
+/* ============ dynamic-intelligence presentation (docs/dynamic-intelligence-ui.md) ============ */
+
+/* the uncertainty list: each unknown clamps to two lines until asked (§6/§11);
+   expansion is keyboard-reachable, not hover-only */
+.dx-gap-why {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; cursor: pointer;
+}
+.dx-gap-why.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.dx-gap-why:focus-visible { outline: 1px solid rgba(200, 150, 84, .6); outline-offset: 2px; }
+.dx-mat-more {
+  align-self: flex-start; margin-top: 2px;
+  font-family: var(--sans); font-size: 11px; letter-spacing: .12em;
+  text-transform: uppercase; color: #97794a;
+  background: none; border: none; cursor: pointer; padding: 2px 0;
+}
+.dx-mat-more:hover, .dx-mat-more:focus-visible { color: #8a5a2e; }
+
+/* a failed component collapses to a small honest note (§22) */
+.dx-mat-error-line {
+  font-family: var(--sans); font-size: 12px; line-height: 1.6; color: #a98f5e;
+}
+
+/* the closing area: a rule, one line, the ways forward — no dead zone (§20) */
+.dx-mat-close { text-align: center; margin-top: 6px; }
+.dx-mat-close-rule {
+  display: block; width: 64px; height: 1px; margin: 0 auto 14px;
+  background: rgba(163, 118, 47, .4);
+}
+.dx-mat-close-note {
+  font-family: var(--serif); font-size: clamp(16px, 2.2vh, 20px);
+  color: #7a5d28; margin-bottom: 6px;
+}
+.dx-mat-close .dx-explore-note { margin: 4px auto 0; max-width: 46em; }
+.dx-mat-close-acts {
+  display: flex; gap: 12px; justify-content: center; align-items: center;
+  flex-wrap: wrap; margin-top: 14px;
+}
+.dx-mat-close-acts .dx-close-cta { min-width: 0; width: auto; }
+.dx-mat-close .dx-surfaces { margin-top: 20px; }
+
+/* skeletons: shaped like the component they become, never a large empty card (§21) */
+.dx-skel { border-radius: 8px; background: rgba(163, 118, 47, .1); position: relative; overflow: hidden; }
+.dx-skel::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 252, 245, .6) 50%, transparent 70%);
+  animation: dxSkelSweep 1.6s ease-in-out infinite;
+}
+@keyframes dxSkelSweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+.dx-skel-line { height: 13px; margin-top: 8px; }
+.dx-skel-line.w60 { width: 60%; }
+.dx-skel-line.w85 { width: 85%; }
+@media (prefers-reduced-motion: reduce) { .dx-skel::after { animation: none; } }
+
+/* snapshot lifecycle: the space already exists — freshness is a whisper */
+.ws-snap-fresh, .ws-snap-updating {
+  margin: 4px 0 0; font-size: .78rem; letter-spacing: .02em;
+  color: rgba(74, 56, 30, .55);
+}
+.ws-snap-updating { font-style: italic; }
+.ws-snap-skel { margin-top: 16px; }
+
+/* mobile: the grid collapses to one column in priority (= DOM) order (§10) */
+@media (max-width: 700px) {
+  .dx-mat-columns { grid-template-columns: 1fr; gap: 14px; }
+  .dx-matpage { gap: 16px; }
+  .dx-mat-close-acts { flex-direction: column; }
+}

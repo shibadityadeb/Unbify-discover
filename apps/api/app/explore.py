@@ -95,35 +95,102 @@ def _score(c: dict) -> float:
     return score
 
 
-def possibilities(db: Session, session: DiscoverSession) -> dict:
-    """Up to ten directions, each with its AI posture and an honest demand cell."""
+def possibilities(db: Session, session: DiscoverSession,
+                  gen: dict | None = None) -> dict:
+    """Up to ten directions, each with its AI posture and an honest demand
+    cell. `gen` may be a precomputed wide generate_candidates result so a
+    caller that already ran the sweep doesn't pay for it twice."""
     from .world.matching import generate_candidates
 
     # a wider net than ranking uses: this view exists to show adjacent ground,
     # and every row states its own fit so a weak match cannot masquerade
-    gen = generate_candidates(db, session, min_fit=0.06)
+    gen = gen or generate_candidates(db, session, min_fit=0.06)
     candidates = gen.get("candidates") if isinstance(gen, dict) else gen
     if not candidates:
         return {"status": "insufficient_evidence", "items": [],
                 "note": "We can't yet see enough of what you can do to rank anything "
                         "against it responsibly."}
 
-    ranked = sorted(candidates, key=_score, reverse=True)
+    # V5: every row states its relationship to the person's CURRENT WORLD,
+    # and that relationship shapes the order. Derived structurally — own
+    # field, documented transition, shared work class, lexical domain terms —
+    # never from an occupation name. Capability similarity and AI posture
+    # alone can no longer rank a different-world occupation above the world
+    # the person said they are keeping.
+    from .intelligence import current_world as world_svc
+    from .intelligence import spaces as spaces_svc
+    world = world_svc.read(session)
+    selection = spaces_svc.select(world)
+    space_w = selection["weights"]
+
+    # PASS 1: rows inside the person's own world — their occupation, or a
+    # lexical match against the person's own stated domain terms. Their work
+    # classes then define what counts as ADJACENT in pass 2: a clinical
+    # world makes other clinical occupations adjacent, a trade world makes
+    # other trades adjacent — derived from ontology structure, never from an
+    # occupation name.
+    within = set()
+    for c in candidates:
+        if c.get("isCurrentField") or world_svc.relationship(
+                {"title": c.get("label"), "searchTerms": [c.get("label") or ""]},
+                world) == "within_current_domain":
+            within.add(id(c))
+    current_classes = {c.get("workClass") for c in candidates if id(c) in within}
+
+    for c in candidates:
+        if id(c) in within:
+            c["_relationship"] = "within_current_domain"
+        elif c.get("isKnownTransition") or (
+                current_classes and c.get("workClass") in current_classes):
+            c["_relationship"] = "adjacent_to_current_domain"
+        else:
+            c["_relationship"] = ("new_domain" if world["identity"]["domainTerms"]
+                                  else "unknown")
+
+    def order_key(c):
+        # STRUCTURAL, not additive (spec §36): the space tier decides first,
+        # score only within a tier — no amount of capability similarity or
+        # AI-posture bonus lifts a different-world occupation above the world
+        # the person said they are keeping. With continuity unknown, every
+        # tier weighs the same and pure score decides, exactly as before.
+        space = spaces_svc.space_of(c["_relationship"])
+        tier = space_w[space] if space else max(space_w.values())
+        return (-tier, -_score(c))
+
+    ranked = sorted(candidates, key=order_key)
+    # slot allocation follows the space weights (spec §9-10): a space this
+    # person barely supports keeps a small, visible presence — one row of
+    # "further beyond" for a preserver, one "your old world" row for a
+    # switcher — instead of flooding the list. No cap when nothing is primary.
+    space_cap = {s: max(1, round(w * TOP_N))
+                 for s, w in space_w.items() if w < 0.2} if selection["primary"] else {}
+    space_count: dict[str, int] = {}
+    # provenance is batched: one signals fetch and one evidence fetch for the
+    # whole list, instead of up to three round trips per demand-known row
+    from .world import signals as wsignals
+    demand_sigs = wsignals.signals_bulk(db, ("demand_direction",))
+    evidence_by_sig = wsignals.demand_evidence_bulk(
+        db, list({s.id: s for s in demand_sigs.values()}.values()))
     items, seen = [], set()
     for c in ranked:
         key = (c.get("occupationId"), c.get("pathway"))
         if key in seen or c.get("occupationId") in {i["occupationId"] for i in items}:
             continue                      # one row per occupation, best pathway wins
+        space = spaces_svc.space_of(c["_relationship"])
+        if space in space_cap and space_count.get(space, 0) >= space_cap[space]:
+            continue                      # weight-allocated slots, never flooding
+        space_count[space] = space_count.get(space, 0) + 1
         seen.add(key)
         ai = ai_posture(c.get("ai") or {}, c.get("label"))
         demand = _demand_state(c.get("market") or {})
         if demand["status"] == "known" and c.get("occupationId"):
-            from .world import signals as wsignals
-            sig = wsignals.signal_for(db, c["occupationId"], "demand_direction")
-            demand["evidence"] = wsignals.demand_evidence(db, sig)
+            sig = demand_sigs.get((c["occupationId"], "demand_direction"))
+            demand["evidence"] = (evidence_by_sig.get(sig.id) if sig else None) \
+                or {"sources": [], "citations": []}
         items.append({
             "occupationId": c.get("occupationId"),
             "label": c.get("label"),
+            "relationship": c.get("_relationship"),
             "pathway": c.get("pathwayLabel") or c.get("pathway"),
             "fit": round(float(c.get("capabilityFit") or 0), 2),
             "youAlreadyHave": [t.replace("_", " ") for t in (c.get("transfers") or [])][:3],
@@ -144,6 +211,15 @@ def possibilities(db: Session, session: DiscoverSession) -> dict:
     return {
         "status": "ok",
         "items": items,
+        # conceptual grouping the UI may render — backend-derived, never a
+        # frontend filter (spec §13/§30)
+        "groups": {
+            "stayAndGrow": sum(1 for i in items
+                               if i["relationship"] == "within_current_domain"),
+            "expand": sum(1 for i in items
+                          if i["relationship"] == "adjacent_to_current_domain"),
+            "explore": sum(1 for i in items if i["relationship"] == "new_domain"),
+        },
         "rankedBy": ("fit to what you can already do, how the work sits against AI, "
                      "and — where multiple named sources back it — where demand is heading"
                      if known_demand else

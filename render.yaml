@@ -1,0 +1,73 @@
+# One-click deployment blueprint (Render: New → Blueprint → point at this repo).
+# No Docker: the app is ONE Python deployable — FastAPI serves the API and the
+# static web dir — plus managed PostgreSQL (pgvector) and an optional worker cron.
+#
+# After the first deploy, set in the dashboard (sync: false vars):
+#   APP_URL           https://<your-service>.onrender.com  (or the custom domain)
+#   LITELLM_KEY       optional — journey completes with the LLM offline
+#   APIFY_TOKEN       optional — live market sweeps stay disabled without it
+#   GOOGLE_CLIENT_ID  optional — Google sign-in for the audit gate
+
+databases:
+  - name: unbify-postgres
+    plan: basic-256mb
+    postgresMajorVersion: "16"     # pgvector supported; migration 0002 enables it
+
+services:
+  - type: web
+    name: unbify-discover
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r apps/api/requirements.txt
+    # migrations run via Alembic ONLY (repo rule: no schema hacks in
+    # production); seed is idempotent (catalog_v1 upserts)
+    startCommand: >
+      cd apps/api &&
+      python -m alembic upgrade head &&
+      python -m app.seed &&
+      python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health/ready
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: unbify-postgres
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: APP_URL
+        sync: false
+      - key: LITELLM_KEY
+        sync: false
+      - key: APIFY_TOKEN
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+
+  # Optional but recommended: drains queued jobs (async Apify reconciliation,
+  # deferred live-market sweeps if the in-process runner ever misses one).
+  # Delete this block to run web-only at first.
+  - type: cron
+    name: unbify-worker-drain
+    runtime: python
+    schedule: "*/10 * * * *"
+    buildCommand: pip install -r apps/api/requirements.txt
+    startCommand: cd apps/api && python -m app.world.worker drain
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: unbify-postgres
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: APIFY_TOKEN
+        sync: false
+      - key: LITELLM_KEY
+        sync: false

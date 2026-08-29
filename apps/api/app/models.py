@@ -202,6 +202,9 @@ class PolicyDecision(Base):
     action_values: Mapped[dict] = mapped_column(JSON, default=dict)
     reward_components: Mapped[dict] = mapped_column(JSON, default=dict)
     reward_version: Mapped[str] = mapped_column(String(20), default="reward_v1")
+    # which feature/context contract produced this decision — required for a
+    # later offline evaluator to rebuild the exact vector the policy saw
+    feature_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
@@ -317,6 +320,9 @@ class ModelRegistryEntry(Base):
     dataset_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
     metrics: Mapped[dict] = mapped_column(JSON, default=dict)
     state: Mapped[str] = mapped_column(String(20), default="candidate")  # candidate|evaluated|shadow|canary|production|retired
+    # the artifact itself, stored IN the registry row: a single-deployable app
+    # has no persistent filesystem between deploys, and Postgres is the bridge
+    artifact: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
@@ -1096,6 +1102,32 @@ class DiscoveryCache(Base):
     profile_hash: Mapped[str] = mapped_column(String(64), index=True)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class WorkspaceSnapshot(Base):
+    """The prepared My UNBIFY payload. Built in the background when the
+    person's state materially changes; the page open is a read of the latest
+    READY/STALE row. A materialized view over the intelligence engines —
+    never a second reasoning system. Rows are append-only per build; exactly
+    one row per session is ever READY/STALE (older ones become SUPERSEDED at
+    activation), so a failed build can never blank a working workspace."""
+    __tablename__ = "workspace_snapshots"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    session_id: Mapped[str] = mapped_column(ForeignKey("discover_sessions.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(20), default="building", index=True)
+    # building | ready | stale | superseded | failed
+    snapshot_version: Mapped[str] = mapped_column(String(30), default="ws_snapshot_v1")
+    source_hash: Mapped[str] = mapped_column(String(64), index=True, default="")
+    profile_version_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sections: Mapped[dict] = mapped_column(JSON, default=dict)        # tile id → prepared payload
+    section_status: Mapped[dict] = mapped_column(JSON, default=dict)  # tile id → ready | stale | unavailable
+    build_meta: Mapped[dict] = mapped_column(JSON, default=dict)      # reason, per-section durations, failures
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    built_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+    __table_args__ = (Index("ix_ws_snapshot_lookup", "session_id", "status"),)
 
 
 class DiscoveryFeedback(Base):

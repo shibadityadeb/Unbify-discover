@@ -23,7 +23,16 @@ from .ranking import rank_and_persist
 from .rewards import CALIBRATION_REWARD, record as record_reward
 from .signals import apply_evidence, top_dims, total_evidence
 
-_policy = RuleBasedExperiencePolicy()
+def _decide(db, session):
+    """One decision through the registry-backed loader: the promoted policy
+    when one is in production, the deterministic baseline otherwise, and the
+    shadow candidate scored on the identical context for offline comparison."""
+    from . import policy_loader
+    pol = policy_loader.active(db)
+    decision = decide(db, session, pol)
+    policy_loader.record_shadow(db, session.id, decision.context,
+                                decision.eligible_actions, decision.chosen_action)
+    return decision
 
 
 def _fragments(session) -> list[dict]:
@@ -75,7 +84,7 @@ def next_step(db: Session, session: DiscoverSession) -> dict:
         if inst and inst.status == "pending":
             return _envelope(session, inst.public_content)
 
-    decision = decide(db, session, _policy)
+    decision = _decide(db, session)
     action = decision.chosen_action
 
     if action == "transition_chapter":
@@ -103,7 +112,7 @@ def next_step(db: Session, session: DiscoverSession) -> dict:
                  {"definition": definition["id"], "type": "clarification", "reason": "RESOLVE_AMBIGUITY"})
             return _envelope(session, inst.public_content)
         # ambiguity resolved itself or lost value — fall through to a normal probe
-        decision = decide(db, session, _policy)
+        decision = _decide(db, session)
         action = decision.chosen_action
 
     if action in ("show_reveal", "explore_contradiction"):
@@ -406,11 +415,22 @@ def _apply_typed_response(db, session, inst, response, counters):
                     director.observe(db, session, {"kind": "eligibility_changed",
                                                    "fact": "what you told us about your work"})
             else:
+                llm_dims: set[str] = set()
                 extraction = gateway.generate(db, "micro_reflection_extraction_v1",
                                               {"prompt": c.get("headline"), "text": text})
                 if extraction and extraction.get("signals"):
                     clean = [s for s in extraction["signals"][:3] if isinstance(s, dict)]
                     apply_evidence(db, session, clean, "micro_reflection", inst.id, response.id)
+                    llm_dims = {s.get("dim") for s in clean if s.get("dim")}
+                # semantic reading against the construct anchors: works with
+                # the LLM away, and a construct the extractor already updated
+                # for THIS response is excluded — never counted twice
+                from . import semantics
+                sem = semantics.candidate_evidence(
+                    semantics.score_text(db, text), exclude_dims=llm_dims)
+                if sem:
+                    apply_evidence(db, session, sem, "semantic_inference",
+                                   inst.id, response.id)
         counters["since_reveal"] = counters.get("since_reveal", 0) + 1
 
     elif itype == "clarification":
@@ -440,7 +460,7 @@ def _apply_typed_response(db, session, inst, response, counters):
             for d in dims:
                 knowledge.record_correction(db, session, d["dim"], "not_really",
                                             {"insight": insight.get("summary", "")},
-                                            policy_version=_policy.version)
+                                            policy_version=RuleBasedExperiencePolicy.version)
         insights = list(session.revealed_insights or [])
         insights.append({"summary": insight.get("summary"), "answer": answer})
         session.revealed_insights = insights[-8:]
@@ -509,6 +529,12 @@ def acknowledge_transition(db: Session, session: DiscoverSession, target: str) -
         emit(db, session.id, "workspace.entered", {})
     elif statemachine.is_chapter(target) and target != "SELF_DISCOVERY":
         _checkpoint_profile(db, session, f"chapter_start:{target}")
+    if target in ("STORY_COMPLETE", "MATERIALIZATION", "DISCOVER_WORKSPACE"):
+        # prebuild My UNBIFY the moment the state that feeds it exists —
+        # by the time the person opens the workspace, their intelligence
+        # space is already waiting (workspace_snapshot lifecycle)
+        from .intelligence import workspace_snapshot as ws_snap
+        ws_snap.request_build(db, session, reason=f"transition:{target.lower()}")
     return {"ok": True}
 
 
